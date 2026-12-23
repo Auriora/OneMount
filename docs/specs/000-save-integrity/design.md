@@ -1,0 +1,60 @@
+---
+title: Durable document saves design
+doc_type: spec
+artifact_type: design
+status: draft
+owner: OneMount maintainers
+last_reviewed: 2026-12-23
+---
+
+# Technical Design
+
+## Overview
+
+Protect a writer from apparent success followed by stale content. Acknowledgement means the local revision and replay record survive process death. Remote completion is a separate observable event.
+
+## High-Level Design
+
+Use an account-scoped stable item key independent of temporary Graph IDs. Serialize commits per item and lock replacement names in deterministic order. Track generation, parent, base ETag, length, checksum, immutable content path and operation state. Never hold inode locks across Graph requests. A write accepts bytes into staging. At fsync or dirty flush, sync content, publish under a unique name, sync its directory and commit the pending record in the durable metadata store before success. Preserve the first failure across handles. A failed operation must leave the last committed revision readable.
+
+Workers claim a specific generation. Publish only verified content, compare the completion generation with the current head in one transaction and queue any successor. Use a recoverable replacement intent with old and staged IDs. Commit the local name switch atomically. For remote replacement, condition on the destination version, verify the new object and retain the prior recovery copy until confirmation. Where conditional replacement is unavailable, preserve both and surface a conflict. Never schedule an unconditional delete before replacement. Reconcile ambiguous outcomes by reading remote identity and content before retry.
+
+## Requirement Coverage
+
+| Requirement | Acceptance Criteria | Design Coverage | Validation Approach |
+|---|---|---|---|
+| Requirement 1 | AC1 | Propagate the first errno through Flush and Fsync, keep dirty state until commit and retain failed content for export. | Fault table with application return codes, dirty state and previous bytes |
+| Requirement 2 | AC1 | Stage immutable bytes before the database transaction and recover abandoned staging separately from committed records. | Crash matrix with restart readback and injected database errors |
+| Requirement 3 | AC1 | Compare generation on completion, enqueue the latest pending revision and retain superseded content until its successor is safe. | Ordered and reversed completion traces including edits during streaming |
+| Requirement 4 | AC1 | Journal name replacement before changing mappings, defer destructive cleanup and propagate tracking failures. | Fault matrix covering overwrite, offline rename, restart and ambiguous remote success |
+| Requirement 5 | AC1 | Check pending generations before checksum fallback, hydration, invalidation and deletion. Use conditional upload and keep both on conflict. | Two-client edit and delete cases with independent byte comparisons |
+| Requirement 6 | AC1 | Record sanitized filesystem call order for real DOCX and XLSX fixtures, replay direct writes and temporary replacement in integration tests. | Original and edited fixture comparisons, observed editor version and save sequence |
+
+## Low-Level Design
+
+Begin with a failing FUSE test. Keep test inputs independent of the production mount. Make commit idempotent for duplicate flushes on the same handle. After local commit the journal itself is the queue of record. A failed worker wake-up leaves the revision pending. Only failures before durable admission fail the save. Track a short write by reporting the actual byte count and preserve the error for sync. Test zero-length truncation and replacement across directories.
+
+## Correctness Property Coverage
+
+| Property | Design Behavior | Validation Direction |
+|---|---|---|
+| CP-001 | Propagate the first errno through Flush and Fsync, keep dirty state until commit and retain failed content for export. | T001 |
+| CP-002 | Stage immutable bytes before the database transaction and recover abandoned staging separately from committed records. | T002 |
+| CP-003 | Compare generation on completion, enqueue the latest pending revision and retain superseded content until its successor is safe. | T003 |
+| CP-004 | Journal name replacement before changing mappings, defer destructive cleanup and propagate tracking failures. | T004 |
+| CP-005 | Check pending generations before checksum fallback, hydration, invalidation and deletion. Use conditional upload and keep both on conflict. | T005 |
+| CP-006 | Record sanitized filesystem call order for real DOCX and XLSX fixtures, replay direct writes and temporary replacement in integration tests. | T006 |
+
+## Operational Considerations
+
+Version the journal. Migrate legacy pending uploads by copying and verifying content before switching the index. Keep unreadable sessions quarantined and visible. Refuse a writable downgrade while pending records cannot be represented. Export first and retain the original store.
+
+Restrict recovery data to the owning account. Never log document contents, tokens, paths or account identifiers. Use disposable test accounts. Review storage, access boundaries, fault coverage and recovery instructions before promotion.
+
+## Validation Strategy
+
+Follow the [Docker test protocol](../../guides/ai-agent/AGENT-RULE-Testing-Conventions.md) and [root testing instructions](../../../AGENTS.md). Run unit and race checks in Docker. For integration and system tests use `./scripts/timeout-test-wrapper.sh "TestPattern" 60` with the actual test selector and `-f docker/compose/docker-compose.auth.yml` for authenticated Compose runs. Split soak probes into bounded checks against a persistent isolated fixture. Record build, inputs, injected faults, exit status, expected and actual byte comparison results and residual risks. A skipped case remains unverified.
+
+## Open Questions
+
+**D001** — Which remote replacement operations support conditional publication for each account type? Record fixture results before enabling each path. Preserve both copies if unsupported.

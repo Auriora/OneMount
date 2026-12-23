@@ -1,0 +1,85 @@
+---
+title: Durable document saves tasks
+doc_type: spec
+artifact_type: tasks
+status: draft
+owner: OneMount maintainers
+last_reviewed: 2026-12-23
+---
+
+# Tasks
+
+Read [requirements](requirements.md) and [design](design.md) together. Tasks are pending. Capture a failing baseline before changing behavior and repeat on the candidate build.
+
+Begin with a failing FUSE test. Keep test inputs independent of the production mount.
+
+## Task Dependency Graph
+
+T001 → T002 → T003 → T004 → T005 → T006 → T007
+
+## Implementation and verification
+
+Validate write failures through a mounted filesystem as well as direct method tests. Use an isolated temporary journal and deterministic fault hooks. Include zero-length files and two open handles.
+
+- [ ] T001 Report write, sync, queue and close errors to the editor
+  - Depends on: none
+  - Requirement: Requirement 1, AC1
+  - Property: CP-001
+  - Files: `internal/fs/file_operations.go`, `internal/fs/content_cache.go`
+  - Approach: Propagate the first errno through Flush and Fsync, keep dirty state until commit and retain failed content for export.
+  - Acceptance: Inject write, short write, fd sync, queue and close failures. Each failing operation returns the corresponding FUSE error and close cannot erase an earlier failure. Successful close cannot mask failed queue admission.
+  - Evidence: Pending. Fault table with application return codes, dirty state and previous bytes.
+
+- [ ] T002 Commit local bytes and replay intent durably before acknowledging saves, including offline
+  - Depends on: T001
+  - Requirement: Requirement 2, AC1
+  - Property: CP-002
+  - Files: `internal/fs/file_operations.go`, `internal/fs/upload_manager.go`
+  - Approach: Stage immutable bytes before the database transaction and recover abandoned staging separately from committed records.
+  - Acceptance: Cut power-equivalent execution at each local commit boundary online and offline. Any acknowledged revision reopens byte-for-byte after restart. Serialization, database or directory sync failure prevents acknowledgement.
+  - Evidence: Pending. Crash matrix with restart readback and injected database errors.
+
+- [ ] T003 Serialize repeated saves by revision and keep newer work pending
+  - Depends on: T002
+  - Requirement: Requirement 3, AC1
+  - Property: CP-003
+  - Files: `internal/fs/upload_manager.go`, `internal/fs/upload_session.go`
+  - Approach: Compare generation on completion, enqueue the latest pending revision and retain superseded content until its successor is safe.
+  - Acceptance: Delay completion of A while saving B and C. After reconnect the independent download equals C. A late completion cannot clear B or C or mark them synced.
+  - Evidence: Pending. Ordered and reversed completion traces including edits during streaming.
+
+- [ ] T004 Replace documents safely through temporary files without early deletion
+  - Depends on: T003
+  - Requirement: Requirement 4, AC1
+  - Property: CP-004
+  - Files: `internal/fs/metadata_operations.go`, `internal/fs/mutation_queue.go`
+  - Approach: Journal name replacement before changing mappings, defer destructive cleanup and propagate tracking failures.
+  - Acceptance: Interrupt temporary file replacement before and after each transition. Before success the original remains recoverable. After success the replacement reopens locally. A failed remote rename leaves recoverable bytes and a visible pending action.
+  - Evidence: Pending. Fault matrix covering overwrite, offline rename, restart and ambiguous remote success.
+
+- [ ] T005 Protect dirty content on reopen, remote change, conflict and eviction
+  - Depends on: T004
+  - Requirement: Requirement 5, AC1
+  - Property: CP-005
+  - Files: `internal/fs/file_operations.go`, `internal/fs/delta.go`, `internal/fs/cache.go`
+  - Approach: Check pending generations before checksum fallback, hydration, invalidation and deletion. Use conditional upload and keep both on conflict.
+  - Acceptance: Deliver stale metadata, remote edit or delete during local modification. Reopen and copy return the latest local bytes. Conflicting remote content is preserved separately and cache eviction skips dirty data.
+  - Evidence: Pending. Two-client edit and delete cases with independent byte comparisons.
+
+- [ ] T006 Reproduce OnlyOffice save, close, copy and reopen with real files
+  - Depends on: T005
+  - Requirement: Requirement 6, AC1
+  - Property: CP-006
+  - Files: `internal/fs/fs_integration_test.go`, `internal/fs/upload_manager_test.go`
+  - Approach: Record sanitized filesystem call order for real DOCX and XLSX fixtures, replay direct writes and temporary replacement in integration tests.
+  - Acceptance: Save a document in OnlyOffice, close, copy, reopen and download independently. A unique edit survives each read path. On failure capture the actual editor response and preserve a recoverable version. A simulated flag change cannot pass.
+  - Evidence: Pending. Original and edited fixture comparisons, observed editor version and save sequence.
+
+## Review and promotion
+
+- [ ] T007 Review evidence and promote verified behavior
+  - Depends on: T006
+  - Requirement: Requirement 1, Requirement 2, Requirement 3, Requirement 4, Requirement 5, Requirement 6
+  - Files: `docs/1-requirements/srs/3-specific-requirements.md`, `docs/2-architecture/software-design-specification.md`, `docs/3-implementation/offline-functionality.md`, `docs/4-testing/manual-crash-recovery-testing.md`
+  - Acceptance: Reviewers check fault evidence, privacy and rollback. Update the backlog and roadmap with verified outcomes and explicitly route residuals.
+  - Evidence: Pending. Reviewed coverage matrix, documentation diff and recovery exercise.
