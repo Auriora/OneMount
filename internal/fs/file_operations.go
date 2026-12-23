@@ -699,6 +699,15 @@ func (f *Filesystem) Write(cancel <-chan struct{}, in *fuse.WriteIn, data []byte
 	return uint32(n), fuse.OK
 }
 
+// cacheErrorStatus preserves actionable errors such as ENOSPC for the editor.
+func cacheErrorStatus(err error) fuse.Status {
+	var errno syscall.Errno
+	if errors.As(err, &errno) && errno != 0 {
+		return fuse.Status(errno)
+	}
+	return fuse.EIO
+}
+
 // Fsync is a signal to ensure writes to the Inode are flushed to stable
 // storage. This method is used to trigger uploads of file content.
 func (f *Filesystem) Fsync(_ <-chan struct{}, in *fuse.FsyncIn) fuse.Status {
@@ -721,7 +730,6 @@ func (f *Filesystem) Fsync(_ <-chan struct{}, in *fuse.FsyncIn) fuse.Status {
 	if inode.HasChanges() {
 		// recompute hashes when saving new content
 		inode.mu.Lock()
-		inode.DriveItem.File = &graph.File{}
 		fd, err := f.content.Open(id)
 		if err != nil {
 			inode.mu.Unlock()
@@ -729,7 +737,7 @@ func (f *Filesystem) Fsync(_ <-chan struct{}, in *fuse.FsyncIn) fuse.Status {
 				logging.FieldOperation, "Fsync",
 				logging.FieldID, id,
 				logging.FieldPath, inode.Path())
-			return fuse.EIO
+			return cacheErrorStatus(err)
 		}
 		if err := fd.Sync(); err != nil {
 			inode.mu.Unlock()
@@ -737,8 +745,9 @@ func (f *Filesystem) Fsync(_ <-chan struct{}, in *fuse.FsyncIn) fuse.Status {
 				logging.FieldOperation, "Fsync",
 				logging.FieldID, id,
 				logging.FieldPath, inode.Path())
-			return fuse.EIO
+			return cacheErrorStatus(err)
 		}
+		inode.DriveItem.File = &graph.File{}
 		inode.DriveItem.File.Hashes.QuickXorHash = graph.QuickXORHashStream(fd)
 		inode.mu.Unlock()
 
@@ -756,8 +765,7 @@ func (f *Filesystem) Fsync(_ <-chan struct{}, in *fuse.FsyncIn) fuse.Status {
 	return fuse.OK
 }
 
-// Flush is called when a file descriptor is closed. Uses Fsync() to perform file
-// uploads. (Release not implemented because all cleanup is already done here).
+// Flush attempts both sync and close and reports the first failure to the caller.
 func (f *Filesystem) Flush(cancel <-chan struct{}, in *fuse.FlushIn) fuse.Status {
 	// Check if this is a thumbnail file handle
 	if in.Fh != 0 {
@@ -794,14 +802,18 @@ func (f *Filesystem) Flush(cancel <-chan struct{}, in *fuse.FlushIn) fuse.Status
 		Str("path", inode.Path()).
 		Uint64("nodeID", in.NodeId).
 		Msg("")
-	f.Fsync(cancel, &fuse.FsyncIn{InHeader: in.InHeader})
+	status := f.Fsync(cancel, &fuse.FsyncIn{InHeader: in.InHeader, Fh: in.Fh})
 
-	// grab a lock to prevent a race condition closing an opened file prior to its use (use after free segfault)
+	// Serialize close with writes. Path and status lookup take the inode lock.
 	inode.mu.Lock()
-	if err := f.content.Close(id); err != nil {
-		logging.Error().Err(err).Str("id", id).Str("path", inode.Path()).Msg("Failed to close file")
-	}
+	closeErr := f.content.Close(id)
 	inode.mu.Unlock()
+	if closeErr != nil {
+		logging.Error().Err(closeErr).Str("id", id).Str("path", inode.Path()).Msg("Failed to close file")
+		if status == fuse.OK {
+			status = cacheErrorStatus(closeErr)
+		}
+	}
 
 	// Update file status attributes after releasing the lock
 	f.updateFileStatus(inode)
@@ -812,5 +824,5 @@ func (f *Filesystem) Flush(cancel <-chan struct{}, in *fuse.FlushIn) fuse.Status
 			Str(logging.FieldID, id).
 			Msg("Completed Flush request")
 	}
-	return 0
+	return status
 }

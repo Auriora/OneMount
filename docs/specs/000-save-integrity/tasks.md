@@ -9,9 +9,9 @@ last_reviewed: 2026-12-23
 
 # Tasks
 
-Read [requirements](requirements.md) and [design](design.md) together. Tasks are pending. Capture a failing baseline before changing behavior and repeat on the candidate build.
+Read [requirements](requirements.md) and [design](design.md) together. T001 is in progress. See the [fault table](../../updates/2026-12-23-flush-errors.md#verification) for baseline and candidate results.
 
-Begin with a failing FUSE test. Keep test inputs independent of the production mount.
+Keep test inputs independent of the production mount. Repeat the mounted and callback tests after changes to status lookup or descriptor ownership.
 
 ## Task Dependency Graph
 
@@ -21,14 +21,14 @@ T001 → T002 → T003 → T004 → T005 → T006 → T007
 
 Validate write failures through a mounted filesystem as well as direct method tests. Use an isolated temporary journal and deterministic fault hooks. Include zero-length files and two open handles.
 
-- [ ] T001 Report write, sync, queue and close errors to the editor
+- [~] T001 Report write, sync, queue and close errors to the editor
   - Depends on: none
   - Requirement: Requirement 1, AC1
   - Property: CP-001
-  - Files: `internal/fs/file_operations.go`, `internal/fs/content_cache.go`
+  - Files: `internal/fs/file_operations.go`, `internal/fs/content_cache.go`, `internal/fs/file_status.go`, `internal/fs/flush_errors_test.go`
   - Approach: Propagate the first errno through Flush and Fsync, keep dirty state until commit and retain failed content for export.
   - Acceptance: Inject write, short write, fd sync, queue and close failures. Each failing operation returns the corresponding FUSE error and close cannot erase an earlier failure. Successful close cannot mask failed queue admission.
-  - Evidence: Pending. Fault table with application return codes, dirty state and previous bytes.
+  - Evidence: Partial. TestUT_FS_FlushPreservesErrors exposed a masked queue failure and a clean-flush lockup. TestIT_FS_FlushReturnsCacheFailure verified EIO from sync and close on Linux FUSE with cached edits intact. Write, short-write, concurrent handle and crash coverage remain open.
 
 - [ ] T002 Commit local bytes and replay intent durably before acknowledging saves, including offline
   - Depends on: T001

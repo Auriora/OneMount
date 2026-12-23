@@ -2,6 +2,7 @@ package fs
 
 import (
 	"bytes"
+	"os"
 	"sync"
 	"time"
 
@@ -231,7 +232,9 @@ func (f *Filesystem) determineFileStatus(id string) FileStatusInfo {
 
 			if hasRemoteHash {
 				// Perform hash verification (expensive - only when necessary)
-				fd, err := f.content.Open(id)
+				// Hash through a private descriptor. Closing a shared cache handle
+				// would break subsequent writes and leave a closed handle cached.
+				fd, err := os.Open(f.content.contentPath(id))
 				if err == nil {
 					defer fd.Close()
 					localHash := graph.QuickXORHashStream(fd)
@@ -323,25 +326,17 @@ func (f *Filesystem) updateFileStatus(inode *Inode) {
 	// Get the ID before locking to avoid potential deadlocks
 	id := inode.ID()
 
-	// Store the path for D-Bus signal
-	pathCopy := path
-	var statusStrCopy string
-
-	// Lock the inode before getting the status to prevent race conditions
-	inode.mu.Lock()
-
-	// Get the status after locking the inode
+	// A status cache miss reads the inode, so resolve it before taking
+	// the write lock used to publish the xattrs.
 	status := f.GetFileStatus(id)
 	statusStr := status.Status.String()
 
-	// Store the status string for D-Bus signal
-	statusStrCopy = statusStr
-
+	inode.mu.Lock()
 	// Initialize the xattrs map if it's nil
 	if inode.xattrs == nil {
 		inode.xattrs = make(map[string][]byte)
 		logging.DefaultLogger.Debug().
-			Str("path", pathCopy).
+			Str("path", path).
 			Str("id", id).
 			Msg("Initialized in-memory xattrs map")
 	}
@@ -360,17 +355,18 @@ func (f *Filesystem) updateFileStatus(inode *Inode) {
 
 	// Track xattr support status (always true since xattrs are in-memory)
 	// This flag indicates that the xattr infrastructure is initialized and working
-	if !f.xattrSupported {
-		f.xattrSupportedM.Lock()
-		f.xattrSupported = true
-		f.xattrSupportedM.Unlock()
+	f.xattrSupportedM.Lock()
+	firstUpdate := !f.xattrSupported
+	f.xattrSupported = true
+	f.xattrSupportedM.Unlock()
+	if firstUpdate {
 		logging.DefaultLogger.Info().
-			Str("path", pathCopy).
+			Str("path", path).
 			Msg("In-memory extended attributes initialized (no filesystem xattr support required)")
 	}
 
 	logging.DefaultLogger.Debug().
-		Str("path", pathCopy).
+		Str("path", path).
 		Str("id", id).
 		Str("status", statusStr).
 		Str("errorMsg", status.ErrorMsg).
@@ -382,7 +378,7 @@ func (f *Filesystem) updateFileStatus(inode *Inode) {
 	// Send D-Bus signal if server is available
 	// Note: D-Bus signal failures are handled by the D-Bus server itself
 	if f.dbusServer != nil {
-		f.dbusServer.SendFileStatusUpdate(pathCopy, statusStrCopy)
+		f.dbusServer.SendFileStatusUpdate(path, statusStr)
 	}
 }
 

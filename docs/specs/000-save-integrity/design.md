@@ -19,6 +19,12 @@ Use an account-scoped stable item key independent of temporary Graph IDs. Serial
 
 Workers claim a specific generation. Publish only verified content, compare the completion generation with the current head in one transaction and queue any successor. Use a recoverable replacement intent with old and staged IDs. Commit the local name switch atomically. For remote replacement, condition on the destination version, verify the new object and retain the prior recovery copy until confirmation. Where conditional replacement is unavailable, preserve both and surface a conflict. Never schedule an unconditional delete before replacement. Reconcile ambiguous outcomes by reading remote identity and content before retry.
 
+### Flush and status publication
+
+Attempt sync before closing the cached descriptor. Retain the first failed status, including a rejected upload session, even if close succeeds. Preserve a local errno where available and use EIO for an unclassified cache failure. A successful close alone cannot prove that the local replay record is durable.
+
+Release the inode write lock before looking up the path or deriving status. A cache miss can read the same inode. Use an independent read-only descriptor for checksum comparisons so status checks cannot close the writer’s descriptor. Limit the publication lock to updating the stored attributes and send notifications after unlocking.
+
 ## Requirement Coverage
 
 | Requirement | Acceptance Criteria | Design Coverage | Validation Approach |

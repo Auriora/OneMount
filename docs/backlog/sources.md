@@ -8,7 +8,7 @@ A OneDriver user reported apparent crashes under load and edits missing after On
 
 | Evidence and remaining uncertainty | Route |
 |---|---|
-| [Flush and Fsync](../../internal/fs/file_operations.go#L704) queue asynchronously. Flush discards the sync result and logs close failure. The upstream v0.14.1 source also discards the sync result. Check application-visible errors through real FUSE. | B001, B006 |
+| [Flush and Fsync](../../internal/fs/file_operations.go#L704) queue asynchronously. At 3255b43 Flush discarded the sync result and logged close failure. The [T001 regression](../updates/2026-12-23-flush-errors.md) covers error propagation through Linux FUSE. Verify the remaining write faults and editor behavior. | B001, B006 |
 | [Offline queue](../../internal/fs/upload_manager.go#L695) ignores serialization and transaction errors. A locally acknowledged save needs recoverable bytes and a durable replay record. | B002, B008 |
 | [Existing session reuse](../../internal/fs/upload_manager.go#L674) and [completion](../../internal/fs/upload_manager.go#L429) risk reporting an old revision as current. The [fixture test](../../internal/fs/upload_manager_test.go#L960) toggles flags without comparing uploaded content. | B003, B019 |
 | [Rename](../../internal/fs/metadata_operations.go#L289) removes a destination and can queue deletion before the local move succeeds. [Background operations](../../internal/fs/mutation_queue.go#L151) can exhaust retries. Observe the actual editor calls before attributing the incident to temporary replacement. | B004, B006, B007 |
@@ -82,4 +82,4 @@ The [reconciliation](../updates/2026-12-23-documentation-reconciliation.md) adva
 
 - B018 — [Local migration fixtures](../updates/2026-12-23-branch-consolidation.md) cover old fallbacks, invalid replacements and different account identities. Verify live refresh and launcher discovery. Test authentication-only mode when sign-in fails after removing legacy credentials.
 - B023 — [Test account discovery](../../scripts/setup-auth-reference.sh) now covers nested paths and rejects ambiguous selection in synthetic tests. Confirm the disposable account before any live test and verify token renewal with the file bind mount.
-- B024 — Distinguish permissions on token JSON from encryption at rest when reviewing token protection.
+- B024 — GitHub reported two moderate [Dependabot alerts](https://github.com/Auriora/OneMount/security/dependabot) during consolidation. Confirm affected versions and track remediation. Distinguish permissions on token JSON from encryption at rest when reviewing token protection.

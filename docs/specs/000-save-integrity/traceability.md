@@ -11,7 +11,7 @@ last_reviewed: 2026-12-23
 
 ## Task To Context Matrix
 
-Coverage describes allocation to design, tasks and verification only. Implementation and test evidence are pending. See [requirements](requirements.md), [design](design.md) and [tasks](tasks.md). Each property is scoped to this package.
+Coverage describes allocation to design, tasks and verification only. T001 has partial evidence for [flush and status publication](design.md#flush-and-status-publication). Other tasks await execution. See [requirements](requirements.md), [design](design.md) and [tasks](tasks.md). Each property is scoped to this package.
 
 | Task ID | Requirements | Acceptance Criteria | Design Sections | Change Impact | Verification | Durable Targets | Open Decisions |
 |---|---|---|---|---|---|---|---|
@@ -38,7 +38,7 @@ Coverage describes allocation to design, tasks and verification only. Implementa
 
 | Property | Requirements | Design Sections | Tasks | Tests Or Verification | Residual Risk |
 |---|---|---|---|---|---|
-| CP-001 | Requirement 1 | design.md#requirement-coverage | T001 | Fault table with application return codes, dirty state and previous bytes | Pending execution |
+| CP-001 | Requirement 1 | design.md#requirement-coverage | T001 | Fault table with application return codes, dirty state and previous bytes | [Partial evidence](../../updates/2026-12-23-flush-errors.md#verification) |
 | CP-002 | Requirement 2 | design.md#requirement-coverage | T002 | Crash matrix with restart readback and injected database errors | Pending execution |
 | CP-003 | Requirement 3 | design.md#requirement-coverage | T003 | Ordered and reversed completion traces including edits during streaming | Pending execution |
 | CP-004 | Requirement 4 | design.md#requirement-coverage | T004 | Fault matrix covering overwrite, offline rename, restart and ambiguous remote success | Pending execution |
