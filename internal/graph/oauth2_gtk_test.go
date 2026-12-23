@@ -40,7 +40,7 @@ func TestUT_GR_17_02_URIGetHost_VariousURIs_ReturnsCorrectHost(t *testing.T) {
 
 		// Test case 4: HTTPS URI with port
 		result = uriGetHost("https://example.com:8443/path")
-		assert.Equal("example.com", result, "URI with port should return host without port")
+		assert.Equal("example.com:8443", result, "Explicit ports must remain distinct in TLS comparisons")
 
 		// Test case 5: Empty string
 		result = uriGetHost("")
