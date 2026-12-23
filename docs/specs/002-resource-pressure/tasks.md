@@ -9,7 +9,7 @@ last_reviewed: 2026-12-23
 
 # Tasks
 
-Read [requirements](requirements.md) and [design](design.md) together. T001–T004 have [local evidence](verification.md). T005.1 records the prepared protocol. T005.2–T005.8 and T006 are open. Follow dependencies in the order below. No live window has started.
+Read [requirements](requirements.md) and [design](design.md) together. T001–T004 have [local evidence](verification.md). T005.1, T005.6 and T005.7 cover the protocol, runner and offline rehearsal. T005.2–T005.5, T005.8 and T006 are open. Use the dependency graph below to identify work that can proceed in parallel. No live window has started.
 
 Host profiling can proceed while [Spec 003](../003-release-readiness/tasks.md) is open. T005.3 requires reviewed R004 findings and the verified scope of Specs 000 and 001.
 
@@ -77,35 +77,35 @@ Freeze the resource budget and workload before measuring. Constrain the test con
   - Acceptance: Profile representative editing, directory details, transfer saturation and drain cycles with swap enabled and disabled in isolated workloads.
   - Evidence: Pending. Record agreed idle and post-drain RSS ranges, swap ceiling, sampling interval and host class.
 
-- [ ] T005.6 Build a persistent qualification runner and independent observer
+- [x] T005.6 Build a persistent qualification runner and independent observer
   - Depends on: T005.1
   - Requirement: Requirement 5, AC1
   - Property: CP-005
-  - Files: `scripts/timeout-test-wrapper.sh`, `tests/system`, `scripts/onlyoffice-save-probe.sh`
+  - Files: `scripts/qualification/runner.py`, `internal/fs/qualification_test.go`, `scripts/onlyoffice-save-probe.sh`, `docs/4-testing/qualification-runner.md`
   - Acceptance: Keep the candidate mount outside disposable probes. Verify mount and account identity before writes. Schedule real editor actions, capture expected generations independently, verify cloud bytes without the mount and record heartbeat, deadlines, resources and alerts.
-  - Evidence: Pending. Demonstrate the operator start, stop, evidence export and failure paths without credentials in artifacts.
+  - Evidence: TestIT_FS_QualificationEditor passed both OnlyOffice formats through FUSE with journal capture, reopen, copy and independent simulated service downloads. Docker observer checks verified operator stop, export, alerts and rejection paths. Live site bindings remain under T005.3 and T005.8.
 
-- [ ] T005.7 Rehearse the full schedule offline and prove failure detection
+- [x] T005.7 Rehearse the full schedule offline and prove failure detection
   - Depends on: T005.6
   - Requirement: Requirement 5, AC1
   - Property: CP-005
-  - Files: `tests/system`, `docs/4-testing/resource-pressure-qualification.md`
+  - Files: `scripts/qualification`, `internal/fs/qualification_test.go`, `docs/4-testing/resource-pressure-qualification.md`
   - Acceptance: Compress the schedule in isolated fixtures. Detect a stale save even when local and remote agree, missed heartbeat, unmount, scheduler interruption and skipped probe. Prove a fault restart leaves the continuity mount intact.
-  - Evidence: Pending. Attach the expected and observed case ledger, alerts and rejection results. No time counts toward live evidence.
+  - Evidence: TestIT_FS_QualificationLanes passed 112 mounted synthetic saves with a separate fault daemon restart and a real unmount rejection. Docker unittest discovery passed 11 checks including stale bytes on both paths, skipped work, scheduler exit and missed heartbeat. See [case ledger](../../updates/2026-12-23-qualification-rehearsal.md#verification).
 
 - [ ] T005.3 Authorize fixtures and freeze the candidate
   - Depends on: T005.2, T005.7
   - Requirement: Requirement 5, AC1
   - Property: CP-005
   - Files: `docs/4-testing/resource-pressure-qualification.md`
-  - Acceptance: Require Spec 003 T008 clearance, approved disposable account classes, second client, synthetic workspace, allowed operations and duration. Freeze both lanes, approved cadence, alert contacts, numeric deadlines, growth tolerance, commit, binary digest, image, editor versions, cache format, mount settings, D001 limits, stopped cache backup and recovery build.
+  - Acceptance: Require Spec 003 T008 clearance, approved disposable account classes, second client, synthetic workspace, allowed operations and duration. Provision and review the [site bindings](../../4-testing/qualification-runner.md#site-bindings). Freeze both lanes, approved cadence, alert contacts, numeric deadlines, growth tolerance, commit, binary digest, image, editor versions, cache format, mount settings, D001 limits, stopped cache backup and recovery build.
   - Evidence: Pending. Record the approved matrix and manifest without credentials.
 
 - [ ] T005.8 Prove the frozen candidate with a supervised live smoke test
   - Depends on: T005.3
   - Requirement: Requirement 5, AC1
   - Property: CP-005
-  - Files: `tests/system`, `docs/4-testing/resource-pressure-qualification.md`
+  - Files: `scripts/qualification`, `internal/fs/qualification_test.go`, `docs/4-testing/resource-pressure-qualification.md`
   - Acceptance: With explicit authorization verify a mounted OnlyOffice edit of each format, independent remote bytes, delayed publication and reconnect per supported class. Confirm alerts and identity isolation.
   - Evidence: Pending. Record reviewed comparisons and alert delivery before starting the clock.
 

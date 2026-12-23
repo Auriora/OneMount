@@ -24,6 +24,12 @@ open_document() {
     xdotool mousemove 550 415 click 1
     sleep .4
     xdotool key ctrl+Home
+    # The qualification schedule assigns a fresh row to each spreadsheet
+    # generation. Select that same cell when reopening to check the marker.
+    if [[ $1 == *.xlsx && $2 =~ ^OM.*D([1-7])S([1-8])xlsxZ$ ]]; then
+        local row=$(( (BASH_REMATCH[1] - 1) * 8 + BASH_REMATCH[2] - 1 ))
+        if (( row > 0 )); then xdotool key --repeat "$row" Down; fi
+    fi
 }
 close_document() {
     xdotool key ctrl+w
@@ -33,7 +39,7 @@ close_document() {
         exit 1
     fi
 }
-open_document "$1"
+open_document "$1" "$2"
 xdotool type --delay 50 "$2"
 xdotool key Return
 sleep .5
@@ -47,7 +53,7 @@ if [[ ${ONEMOUNT_INJECT_FULL:-} == 1 ]]; then
     exit 0
 fi
 close_document "$1"
-open_document "$1"
+open_document "$1" "$2"
 if [[ $1 == *.docx ]]; then xdotool key ctrl+a; fi
 xdotool key ctrl+c
 sleep .4

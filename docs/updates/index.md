@@ -2,6 +2,8 @@
 
 Newest entries first.
 
+- **2026-12-23** – [Qualification runner and offline rehearsal](./2026-12-23-qualification-rehearsal.md)
+
 - **2026-12-23** – [Live qualification feasibility review](./2026-12-23-live-qualification-review.md)
 
 - **2026-12-23** – [Qualification and release task split](./2026-12-23-qualification-tasks.md)
