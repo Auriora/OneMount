@@ -376,7 +376,7 @@ def test_real_callback_resolves_mount_path_and_handles_late_service(mock_dbus, m
     extension._on_file_status_changed("/Readiness.txt", "Syncing")
     assert extension.file_status_cache[path] == "Syncing"
     extension.setup_dbus_signals()
-    mock_dbus["bus"].add_signal_receiver.assert_called_once()
+    assert mock_dbus["bus"].add_signal_receiver.call_count == 2
 
 
 def test_ambiguous_service_uses_mount_xattr(mock_dbus, mock_proc_mounts):

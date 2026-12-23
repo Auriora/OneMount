@@ -23,8 +23,8 @@ The [task register](tasks.md#task-dependency-graph) separates completed evidence
 | CP-002 B019 | yes | passed locally | 198 selected files, 429 TestUT_, 318 TestIT_, 6 TestSystemST_, 94 TestProperty and 13 other signatures. Six helpers or hooks excluded. Three Graph checksum and five QuickXOR checks passed. Six live probes skipped without opt-in. |
 | CP-003 B020 | yes | open | T003.1 and T003.2 passed locally. With a pending draft, both swap settings met the 20% heap and 50 ms cached p99 limits. T003.3 requires live desktop verification. |
 | CP-004 B021 | yes | passed locally | T004.1–T004.3 passed. Directory deletion, restart of a large upload, observed completion, editor warnings, recovery exports and selected properties are mapped in the [case ledger](../../updates/2026-12-23-browsing-and-save-checks.md#integration-and-desktop-evidence). T008 retains release review. |
-| CP-005 B022 | yes | open | T005.1 verified. T005.2, T005.3 pending. 23 bus, status, xattr, virtual file and fallback checks plus 11 signal and simulated Nemo checks passed. Nemo 6.0.2 accepted a pending-edit emblem on FUSE. 70 Python tests passed, including simulated delayed discovery. Real restart, concurrent account and desktop review remain. |
-| CP-006 B023 | yes | open | T006.1 verified. T006.2, T006.3 pending. Single-file bind stayed stale until container recreation. Source archives reproduced after normalization. Two pairs of Ubuntu packages matched within each pair. The latest installed and uninstalled in an isolated container. Hosted CI and a versioning warning remain. |
+| CP-005 B022 | yes | open | T005.1, T005.2 and T005.4 verified. [Nemo restart and synthetic concurrency](../../updates/2026-12-23-desktop-and-package-checks.md#desktop) passed. T005.3 requires two approved live accounts. |
+| CP-006 B023 | yes | open | T006.1 and T006.2 verified. Docker bind checks and [rebuild, user activation and removal](../../updates/2026-12-23-desktop-and-package-checks.md#packaging) passed. T006.3 covers hosted artifacts, debug information and full-host removal hooks. |
 | CP-007 B024 | yes | open | T007.1 verified. T007.2 pending. Synthetic file mode, rotation and failure checks, Go vet and module verification passed. Maintainer dependency and audit decisions remain. |
 | CP-008 R004 | yes | blocked | OneMount maintainers must review open findings before Spec 002 T005.3. |
 
@@ -123,7 +123,9 @@ Two clean checkouts of a packaging snapshot initially differed in modes and time
 
 Two initial cold package attempts exceeded a five-minute local limit during GTK compilation. With the workflow timeout, two independent cold builds of the same snapshot produced a byte-identical amd64 package. An installation rehearsal exposed warnings when systemd was absent and the icon directory had already been removed. The corrected scripts check those conditions first.
 
-The latest two scratch checkouts used a warmed Go build cache for unchanged dependencies. Both built identical source archives and identical amd64 packages with SHA-256 `ccc3cde5d91b3bde4b9f8b155f07577880dbbc2a6edadfeb51756849fa6f8673`. Installation, binary presence, extension listing and removal passed in an offline container. The builder still warns that the non-native version 0.1.0rc1 lacks a Debian revision. Review the release version, systemd user activation and hosted workflow under B023. Docker actionlint passed. No tag was created or package published.
+The earlier two scratch checkouts used a warmed Go build cache for unchanged dependencies. Both built identical source archives and identical amd64 packages with SHA-256 `ccc3cde5d91b3bde4b9f8b155f07577880dbbc2a6edadfeb51756849fa6f8673`. Installation, binary presence, extension listing and removal passed in an offline container. That builder warned that the non-native version 0.1.0rc1 lacks a Debian revision. The follow-up below covers versioning and user activation. Docker actionlint passed. No tag was created or package published.
+
+The [follow-up](../../updates/2026-12-23-desktop-and-package-checks.md) records service restart, ordered signals and mounted metadata under Nemo, per-mount timings, the 0.1.0rc1-1 build input, matching digests, offline activation and purge. Hosted artifacts and live account testing still need review.
 
 ## Ship Or Closure Risk
 

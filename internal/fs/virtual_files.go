@@ -1,5 +1,7 @@
 package fs
 
+import "strings"
+
 // registerVirtualFileInternal stores a virtual inode and makes it visible to the filesystem.
 func (f *Filesystem) registerVirtualFileInternal(inode *Inode) {
 	if inode == nil {
@@ -98,4 +100,15 @@ func (f *Filesystem) appendVirtualChildrenLocked(parent *Inode, virtualChildren 
 			parent.subdir++
 		}
 	}
+}
+
+func (f *Filesystem) virtualChild(parentID, name string) *Inode {
+	f.virtualMu.RLock()
+	defer f.virtualMu.RUnlock()
+	for _, child := range f.virtualFiles {
+		if child.ParentID() == parentID && strings.EqualFold(child.Name(), name) {
+			return child
+		}
+	}
+	return nil
 }

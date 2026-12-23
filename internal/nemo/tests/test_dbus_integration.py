@@ -76,7 +76,7 @@ class TestDBusServiceConnection:
             extension = nemo_onemount.OneMountExtension()
             
             # Verify signal handler was set up
-            mock_dbus['bus'].add_signal_receiver.assert_called_once_with(
+            mock_dbus['bus'].add_signal_receiver.assert_any_call(
                 extension._on_file_status_changed,
                 dbus_interface='org.onemount.FileStatus',
                 signal_name='FileStatusChanged'

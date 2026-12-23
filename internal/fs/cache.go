@@ -2347,6 +2347,12 @@ func (f *Filesystem) GetPath(path string, auth *graph.Auth) (*Inode, error) {
 				Msg("Fetching children for path component")
 		}
 
+		// Local desktop overlays must resolve even if listing the parent is blocked.
+		if child := f.virtualChild(lastID, split[i]); child != nil {
+			inode = child
+			lastID = inode.ID()
+			continue
+		}
 		if child := f.getChildFromMetadataCache(lastID, split[i]); child != nil {
 			inode = child
 			lastID = inode.ID()

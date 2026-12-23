@@ -19,8 +19,8 @@ Read [requirements](requirements.md) and [design](design.md) together. The origi
 | B019 | T002 | — |
 | B020 | T003.1, T003.2 | T003.3 |
 | B021 | T004.1, T004.2, T004.3 | — |
-| B022 | T005.1 | T005.2, T005.3 |
-| B023 | T006.1 | T006.2, T006.3 |
+| B022 | T005.1, T005.2, T005.4 | T005.3 |
+| B023 | T006.1, T006.2 | T006.3 |
 | B024 | T007.1 | T007.2 |
 
 T008 reviews all seven groups before [Spec 002 candidate freeze](../002-resource-pressure/tasks.md). Independent local work can continue while live access is unresolved.
@@ -118,21 +118,29 @@ T008 reviews all seven groups before [Spec 002 candidate freeze](../002-resource
   - Acceptance: Exercise delayed discovery, virtual metadata, xattrs and status fallback on a private bus. Verify a pending edit emblem in real Nemo.
   - Evidence: Docker private bus checks passed 23 status, xattr, virtual file and fallback tests plus 11 signal and simulated Nemo checks. Warm lookup improved from 523 ms to 626 µs per request. Real Nemo accepted the pending edit emblem. 70 Python tests passed including delayed discovery. See T005.2 and T005.3.
 
-- [ ] T005.2 Verify desktop restart and signal delivery
+- [x] T005.2 Verify desktop restart and signal delivery
   - Depends on: T005.1
   - Requirement: Requirement 5, AC1
   - Property: CP-005
   - Files: `internal/fs/dbus.go`, `internal/nemo`, `internal/fs/cache.go`
   - Acceptance: Interrupt and restart the service under a real desktop client. Verify discovery, signal order, status convergence, virtual metadata and xattrs across the outage.
-  - Evidence: Pending. Record the event timeline and client versions.
+  - Evidence: Nemo 6.0.2 on private D-Bus and FUSE saw Syncing, Error via xattr during the outage, rediscovery and Conflict in order. Volume metadata stayed readable. The Docker race selection passed 52 tests, plus 70 Python tests and online and offline volume tests. See the desktop and package update.
 
-- [ ] T005.3 Measure concurrent accounts and batch latency
-  - Depends on: T005.1
+- [ ] T005.3 Verify concurrent live accounts and batch latency
+  - Depends on: T005.1, T005.4
   - Requirement: Requirement 5, AC1
   - Property: CP-005
   - Files: `internal/fs/dbus.go`, `internal/nemo`, `internal/fs/cache.go`
   - Acceptance: With D001 approval exercise two isolated mounts and concurrent desktop clients. Verify no cross-account status and compare single, concurrent and batch timings.
-  - Evidence: Pending. Record latency distribution and per-mount results.
+  - Evidence: Pending D001 approval for two disposable accounts. Repeat the T005.4 measurements with approved live identities and record per-mount distributions.
+
+- [x] T005.4 Measure isolated desktop clients with synthetic accounts
+  - Depends on: T005.1
+  - Requirement: Requirement 5, AC1
+  - Property: CP-005
+  - Files: `internal/fs/nemo_real_test.go`, `scripts/nemo-status-probe.sh`
+  - Acceptance: Compare two synthetic FUSE mounts with matching paths, distinct statuses and concurrent desktop clients. Measure sequential, concurrent and batch latency per mount.
+  - Evidence: [Two Nemo processes and two bus clients](../../updates/2026-12-23-desktop-and-package-checks.md#synthetic-concurrency) returned distinct statuses. The surviving mount answered 100 further calls. Warm batches were slower than individual local reads. T005.3 retains the original live gate.
 
 ### T006 Verify Docker and release reproducibility
 
@@ -144,20 +152,20 @@ T008 reviews all seven groups before [Spec 002 candidate freeze](../002-resource
   - Acceptance: Characterize stale file binds and fresh probes. Compare independently built archives and packages from the same source and verify offline installation and removal.
   - Evidence: [Docker package checks](verification.md#desktop-and-packaging-measurements) verified stale and fresh binds. Two builds with scripts/build-deb-package.sh produced identical amd64 SHA-256 ccc3cde5d91b3bde4b9f8b155f07577880dbbc2a6edadfeb51756849fa6f8673 before the listing changes. Installation, removal and actionlint passed.
 
-- [ ] T006.2 Rebuild current packages and verify user activation
+- [x] T006.2 Rebuild current packages and verify user activation
   - Depends on: T006.1
   - Requirement: Requirement 6, AC1
   - Property: CP-006
   - Files: `scripts/build-deb-package.sh`, `.github/workflows/build-packages.yml`, `scripts/timeout-test-wrapper.sh`
   - Acceptance: Resolve the Debian revision warning, compare two clean builds of the current revision, then verify install, user service activation and removal in isolation.
-  - Evidence: Pending. Record digests, revision, builder image and service outcomes.
+  - Evidence: Two clean builds of isolated input bc0d0769 reproduced all four outputs for 0.1.0rc1-1 without the Debian revision warning. A private systemd user manager activated the installed unit, mounted a synthetic offline cache, exposed volume metadata, stopped and purged cleanly apart from absent system bus diagnostics. See the desktop and package update.
 
-- [ ] T006.3 Verify hosted CI and retained artifacts
+- [ ] T006.3 Verify hosted CI, retained artifacts and removal hooks
   - Depends on: T006.2
   - Requirement: Requirement 6, AC1
   - Property: CP-006
   - Files: `scripts/build-deb-package.sh`, `.github/workflows/build-packages.yml`, `scripts/timeout-test-wrapper.sh`
-  - Acceptance: Verify hosted timeouts, failure propagation, credential isolation and artifact selection for the reviewed revision.
+  - Acceptance: Verify hosted timeouts, failure propagation, credential isolation and artifact selection for the reviewed revision. Review debugedit DWARF diagnostics and user service cleanup during upgrade or removal on a full systemd host.
   - Evidence: Pending. Retain the CI run reference, sanitized logs and package checksums.
 
 ### T007 Review credential handling and release maintenance
@@ -181,7 +189,7 @@ T008 reviews all seven groups before [Spec 002 candidate freeze](../002-resource
 ## Release review
 
 - [ ] T008 Review release findings before live qualification
-  - Depends on: T001.2, T002, T003.2, T003.3, T004.2, T004.3, T005.2, T005.3, T006.2, T006.3, T007.2
+  - Depends on: T001.2, T002, T003.2, T003.3, T004.2, T004.3, T005.2, T005.3, T005.4, T006.2, T006.3, T007.2
   - Requirement: Requirement 8, AC1
   - Property: CP-008
   - Files: `docs/roadmap/README.md`, `docs/backlog/README.md`

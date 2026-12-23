@@ -50,7 +50,7 @@ Stage fresh sign-in separately from stored credentials. Validate identity before
 | CP-002 | Reconcile test classifications and checksum evidence | T002 |
 | CP-003 | Measure first listing and directory prefetch | T003.1, T003.2, T003.3 |
 | CP-004 | Exercise deterministic integration and desktop workflows | T004.1, T004.2, T004.3 |
-| CP-005 | Verify desktop metadata and service fallback | T005.1, T005.2, T005.3 |
+| CP-005 | Verify desktop metadata and service fallback | T005.1, T005.2, T005.3, T005.4 |
 | CP-006 | Verify Docker and release reproducibility | T006.1, T006.2, T006.3 |
 | CP-007 | Review credential handling and release maintenance | T007.1, T007.2 |
 | CP-008 | Review release findings before live qualification | T008 |

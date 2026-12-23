@@ -86,3 +86,24 @@ func TestUT_CMD_01_01_XDGVolumeInfo_VirtualFileBehavior(t *testing.T) {
 		assert.True(deleted, "Remote .xdg-volume-info should be deleted from OneDrive")
 	})
 }
+
+func TestUT_CMD_XDGVolumeInfoOffline(t *testing.T) {
+	fixture := helpers.SetupMockFSTestFixture(t, "OfflineVolume", func(auth *graph.Auth, dir string, ttl int) (interface{}, error) {
+		return fs.NewFilesystem(auth, dir, ttl)
+	})
+	fixture.Use(t, func(t *testing.T, data interface{}) {
+		env := data.(*framework.UnitTestFixture).SetupData.(*helpers.FSTestFixture)
+		filesystem := env.FS.(*fs.Filesystem)
+		filesystem.SetOfflineMode(fs.OfflineModeReadWrite)
+		auth := &graph.Auth{Account: "offline@example.invalid"}
+		CreateXDGVolumeInfo(filesystem, auth)
+		item, err := filesystem.GetPath("/.xdg-volume-info", auth)
+		if err != nil || item == nil || !item.IsVirtual() {
+			t.Fatalf("missing offline volume info: %v", err)
+		}
+		want := TemplateXDGVolumeInfo(auth.Account)
+		if string(item.ReadVirtualContent(0, len(want))) != want {
+			t.Fatal("offline volume has the wrong name")
+		}
+	})
+}

@@ -28,9 +28,11 @@ print_error() {
     echo -e "${RED}[ERROR]${NC} $1"
 }
 
-# Get version from spec file
-VERSION=$(grep "^Version:" packaging/rpm/onemount.spec | sed 's/Version: *//')
-RELEASE=$(grep "^Release:" packaging/rpm/onemount.spec | sed 's/Release: *//' | awk '{print $1}')
+# Read the upstream version and Debian revision from the packaged changelog
+DEB_VERSION=$(awk 'NR == 1 {print substr($2, 2, length($2)-2)}' packaging/ubuntu/changelog)
+VERSION=${DEB_VERSION%-*}
+RELEASE=${DEB_VERSION##*-}
+[[ "$VERSION" != "$DEB_VERSION" ]] || { echo "Missing Debian revision" >&2; exit 1; }
 
 print_info "Building OneMount v${VERSION}-${RELEASE} Debian package"
 

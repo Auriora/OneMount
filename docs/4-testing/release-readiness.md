@@ -27,7 +27,15 @@ Run the normal build and the race build separately. Record concurrent compilatio
 
 ### Nemo desktop rehearsal
 
-Use an isolated Ubuntu 24.04 container with FUSE, a private D-Bus session, Nemo, nemo-python, python3-dbus, python3-gi, Xvfb and xauth. Inside the test runner environment set ONEMOUNT_NEMO_PROBE to the absolute path of [the driver](../../scripts/nemo-status-probe.sh). Disable networking. Run `./scripts/timeout-test-wrapper.sh "^TestIT_FS_NemoReal$" 60`. The driver uses a temporary home and a copy of the extension to observe the real emblem call. Require a pass and confirm the D-Bus lookup uses the path inside the mount. A skipped probe supplies no desktop evidence.
+Use an isolated Ubuntu 24.04 container with FUSE, a private D-Bus session, Nemo, nemo-python, python3-dbus, python3-gi, Xvfb and xauth. Inside the test runner environment set ONEMOUNT_NEMO_PROBE to the absolute path of [the driver](../../scripts/nemo-status-probe.sh). Disable networking. Run `./scripts/timeout-test-wrapper.sh "^TestIT_FS_Nemo(Real|TwoMounts)$" 60`. The driver uses a temporary home and a copy of the extension to observe the real emblem call. Require a pass and confirm the D-Bus lookup uses the path inside the mount. A skipped probe supplies no desktop evidence.
+
+Keep Nemo running through loss and return of the status service. Require the error emblem during the gap and the conflict warning after rediscovery. For two synthetic accounts compare sequential and concurrent D-Bus requests separately from batches of 32 explicit in-process statuses. Record the normal-build p50 and p95 independently from race checks. See [measurements and limitations](../updates/2026-12-23-desktop-and-package-checks.md). Repeat with two approved disposable identities only under D001.
+
+### Offline Debian package rehearsal
+
+Use two clean checkouts at the same revision and the same builder image. Run `bash scripts/build-deb-package.sh` in each and compare the upstream archive, Debian archive, source descriptor and amd64 package byte for byte. Capture the precise revision and image digest.
+
+In the network-isolated test runner set ONEMOUNT_DEB_SEED to a new directory on a disposable bind mount. Run `./scripts/timeout-test-wrapper.sh "^TestIT_FS_DebSeed$" 60`. Use only that synthetic database. Set ONEMOUNT_DEB_CHECK_IMAGE to a local Ubuntu image with a builder user, package dependencies, FUSE 3 and systemd. Run `scripts/verify-deb-user-service.sh path/to/package.deb path/to/onemount.db` with a trusted local build. The Docker host must support private cgroup v2 namespaces, SYS_ADMIN and /dev/fuse. The probe creates a private user manager, starts the installed template and requires readable metadata, unmount and purge. Record system-bus warnings separately. Verify automatic user-unit cleanup on a full systemd host before release.
 
 The mounted fixture verifies that the cache and mount are distinct. Editor replay and the isolated OnlyOffice desktop checks use a simulated service. None establishes remote durability. Review heap deltas explicitly even when latency and correctness assertions pass.
 

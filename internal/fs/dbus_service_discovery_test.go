@@ -10,6 +10,8 @@ import (
 // TestIT_FS_DBus_ServiceNameFileCreation tests that the service name file is created when the D-Bus server starts
 // This is an integration test because it requires D-Bus session bus to be available
 func TestIT_FS_DBus_ServiceNameFileCreation(t *testing.T) {
+	old := DBusServiceName
+	t.Cleanup(func() { DBusServiceName = old })
 	// Skip if D-Bus is not available
 	if os.Getenv("DBUS_SESSION_BUS_ADDRESS") == "" {
 		t.Skip("D-Bus session bus not available")
@@ -24,18 +26,11 @@ func TestIT_FS_DBus_ServiceNameFileCreation(t *testing.T) {
 	// Set a custom service name prefix for testing
 	SetDBusServiceNamePrefix("test")
 
-	// Start the server in test mode (doesn't register service name)
-	err := server.StartForTesting()
+	err := server.Start()
 	if err != nil {
 		t.Fatalf("Failed to start D-Bus server: %v", err)
 	}
 	defer server.Stop()
-
-	// Write the service name file manually for testing
-	err = server.writeServiceNameFile()
-	if err != nil {
-		t.Fatalf("Failed to write service name file: %v", err)
-	}
 
 	// Give it a moment to write the file
 	time.Sleep(100 * time.Millisecond)
@@ -65,6 +60,8 @@ func TestIT_FS_DBus_ServiceNameFileCreation(t *testing.T) {
 // TestIT_FS_DBus_ServiceNameFileCleanup tests that the service name file is removed when the D-Bus server stops
 // This is an integration test because it requires D-Bus session bus to be available
 func TestIT_FS_DBus_ServiceNameFileCleanup(t *testing.T) {
+	old := DBusServiceName
+	t.Cleanup(func() { DBusServiceName = old })
 	// Skip if D-Bus is not available
 	if os.Getenv("DBUS_SESSION_BUS_ADDRESS") == "" {
 		t.Skip("D-Bus session bus not available")
@@ -79,16 +76,9 @@ func TestIT_FS_DBus_ServiceNameFileCleanup(t *testing.T) {
 	// Set a custom service name prefix for testing
 	SetDBusServiceNamePrefix("cleanup_test")
 
-	// Start the server in test mode
-	err := server.StartForTesting()
+	err := server.Start()
 	if err != nil {
 		t.Fatalf("Failed to start D-Bus server: %v", err)
-	}
-
-	// Write the service name file
-	err = server.writeServiceNameFile()
-	if err != nil {
-		t.Fatalf("Failed to write service name file: %v", err)
 	}
 
 	// Verify the file exists
@@ -111,6 +101,8 @@ func TestIT_FS_DBus_ServiceNameFileCleanup(t *testing.T) {
 // TestIT_FS_DBus_ServiceNameFileMultipleInstances tests that multiple instances don't interfere with each other
 // This is an integration test because it requires D-Bus session bus to be available
 func TestIT_FS_DBus_ServiceNameFileMultipleInstances(t *testing.T) {
+	old := DBusServiceName
+	t.Cleanup(func() { DBusServiceName = old })
 	// Skip if D-Bus is not available
 	if os.Getenv("DBUS_SESSION_BUS_ADDRESS") == "" {
 		t.Skip("D-Bus session bus not available")
@@ -122,16 +114,11 @@ func TestIT_FS_DBus_ServiceNameFileMultipleInstances(t *testing.T) {
 	SetDBusServiceNamePrefix("instance1")
 	serviceName1 := DBusServiceName
 
-	err := server1.StartForTesting()
+	err := server1.Start()
 	if err != nil {
 		t.Fatalf("Failed to start first D-Bus server: %v", err)
 	}
 	defer server1.Stop()
-
-	err = server1.writeServiceNameFile()
-	if err != nil {
-		t.Fatalf("Failed to write service name file for first instance: %v", err)
-	}
 
 	// Read the file and verify it contains the first service name
 	data, err := os.ReadFile(DBusServiceNameFile)
@@ -149,17 +136,11 @@ func TestIT_FS_DBus_ServiceNameFileMultipleInstances(t *testing.T) {
 	SetDBusServiceNamePrefix("instance2")
 	serviceName2 := DBusServiceName
 
-	err = server2.StartForTesting()
+	err = server2.Start()
 	if err != nil {
 		t.Fatalf("Failed to start second D-Bus server: %v", err)
 	}
 	defer server2.Stop()
-
-	// Second instance writes its service name (overwrites the first)
-	err = server2.writeServiceNameFile()
-	if err != nil {
-		t.Fatalf("Failed to write service name file for second instance: %v", err)
-	}
 
 	// Read the file and verify it now contains the second service name
 	data, err = os.ReadFile(DBusServiceNameFile)

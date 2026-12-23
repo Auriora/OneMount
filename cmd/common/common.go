@@ -100,12 +100,17 @@ func CreateXDGVolumeInfo(filesystem *fs.Filesystem, auth *graph.Auth) {
 		child = nil
 	}
 
-	user, err := graph.GetUser(auth)
-	if err != nil {
-		logging.Error().Err(err).Msg("Could not create .xdg-volume-info")
-		return
+	// Desktop metadata must be available before connectivity returns.
+	name := "OneMount"
+	if auth != nil && auth.Account != "" {
+		name = auth.Account
 	}
-	content := []byte(TemplateXDGVolumeInfo(user.UserPrincipalName))
+	if !filesystem.IsOffline() {
+		if user, err := graph.GetUser(auth); err == nil && user.UserPrincipalName != "" {
+			name = user.UserPrincipalName
+		}
+	}
+	content := []byte(TemplateXDGVolumeInfo(name))
 	now := time.Now()
 
 	if child != nil {

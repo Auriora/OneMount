@@ -3,6 +3,7 @@ package fs
 import (
 	"fmt"
 	"os"
+	"strings"
 	"sync"
 
 	"github.com/auriora/onemount/internal/logging"
@@ -63,87 +64,31 @@ func init() {
 
 // FileStatusDBusServer implements a D-Bus server for file status updates
 type FileStatusDBusServer struct {
-	fs       FilesystemInterface
-	conn     *dbus.Conn
-	mutex    sync.RWMutex
-	started  bool
-	stopChan chan struct{}
+	fs          FilesystemInterface
+	conn        *dbus.Conn
+	serviceName string
+	mutex       sync.RWMutex
+	started     bool
 }
 
 // NewFileStatusDBusServer creates a new D-Bus server for file status updates
 func NewFileStatusDBusServer(fs FilesystemInterface) *FileStatusDBusServer {
 	return &FileStatusDBusServer{
-		fs:       fs,
-		stopChan: make(chan struct{}),
+		fs: fs,
 	}
 }
 
 // StartForTesting starts the D-Bus server in test mode
 // This method is used for testing purposes only and doesn't try to register a service name
 func (s *FileStatusDBusServer) StartForTesting() error {
-	s.mutex.Lock()
-	defer s.mutex.Unlock()
-
-	if s.started {
-		return nil
-	}
-
-	conn, err := dbus.SessionBus()
-	if err != nil {
-		logging.Error().Err(err).Msg("Failed to connect to D-Bus session bus")
-		return err
-	}
-	s.conn = conn
-
-	// Export the FileStatusDBusServer object
-	err = conn.Export(s, DBusObjectPath, DBusInterface)
-	if err != nil {
-		logging.Error().Err(err).Msg("Failed to export D-Bus object")
-		s.conn = nil
-		return err
-	}
-
-	// Export the introspection data
-	node := &introspect.Node{
-		Name: DBusObjectPath,
-		Interfaces: []introspect.Interface{
-			{
-				Name: DBusInterface,
-				Methods: []introspect.Method{
-					{
-						Name: "GetFileStatus",
-						Args: []introspect.Arg{
-							{Name: "path", Type: "s", Direction: "in"},
-							{Name: "status", Type: "s", Direction: "out"},
-						},
-					},
-				},
-				Signals: []introspect.Signal{
-					{
-						Name: "FileStatusChanged",
-						Args: []introspect.Arg{
-							{Name: "path", Type: "s"},
-							{Name: "status", Type: "s"},
-						},
-					},
-				},
-			},
-		},
-	}
-	err = conn.Export(introspect.NewIntrospectable(node), DBusObjectPath, "org.freedesktop.DBus.Introspectable")
-	if err != nil {
-		logging.Error().Err(err).Msg("Failed to export introspection data")
-		s.conn = nil
-		return err
-	}
-
-	s.started = true
-	logging.Info().Msg("D-Bus server started in test mode")
-	return nil
+	return s.start(false)
 }
 
-// Start starts the D-Bus server
 func (s *FileStatusDBusServer) Start() error {
+	return s.start(true)
+}
+
+func (s *FileStatusDBusServer) start(register bool) error {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 
@@ -151,34 +96,22 @@ func (s *FileStatusDBusServer) Start() error {
 		return nil
 	}
 
-	conn, err := dbus.SessionBus()
+	conn, err := dbus.ConnectSessionBus()
 	if err != nil {
 		logging.Error().Err(err).Msg("Failed to connect to D-Bus session bus")
 		return err
 	}
-	s.conn = conn
-
-	// Request a name on the bus with flags to allow replacement and not queue
-	// This ensures we can always get a name, even if there are conflicts
-	reply, err := conn.RequestName(DBusServiceName, dbus.NameFlagAllowReplacement|dbus.NameFlagReplaceExisting|dbus.NameFlagDoNotQueue)
-	if err != nil {
-		logging.Error().Err(err).Msg("Failed to request D-Bus name")
-		s.conn = nil
-		return err
-	}
-	if reply != dbus.RequestNameReplyPrimaryOwner {
-		// Since we're using a unique name and NameFlagReplaceExisting, this should rarely happen
-		// But if it does, we'll log it and continue
-		logging.Warn().Msgf("Not primary owner of D-Bus name (reply: %v), but continuing with unique name: %s", reply, DBusServiceName)
-	} else {
-		logging.Debug().Str("dbusName", DBusServiceName).Msg("Successfully acquired D-Bus name")
-	}
-
+	// Each filesystem owns its connection. Closing a shared session bus
+	// would also disconnect unrelated mounts and clients.
+	defer func() {
+		if !s.started {
+			_ = conn.Close()
+		}
+	}()
 	// Export the FileStatusDBusServer object
 	err = conn.Export(s, DBusObjectPath, DBusInterface)
 	if err != nil {
 		logging.Error().Err(err).Msg("Failed to export D-Bus object")
-		s.conn = nil
 		return err
 	}
 
@@ -212,17 +145,26 @@ func (s *FileStatusDBusServer) Start() error {
 	err = conn.Export(introspect.NewIntrospectable(node), DBusObjectPath, "org.freedesktop.DBus.Introspectable")
 	if err != nil {
 		logging.Error().Err(err).Msg("Failed to export introspection data")
-		s.conn = nil
 		return err
 	}
 
-	// Write the service name to a file for discovery by clients (e.g., Nemo extension)
-	// This allows clients to discover the actual service name even when it includes a unique suffix
-	if err := s.writeServiceNameFile(); err != nil {
-		// Log warning but don't fail - clients can still use extended attributes as fallback
-		logging.Warn().Err(err).Msg("Failed to write D-Bus service name file")
+	if register {
+		// Publish only after exporting the object. Keep this identity across restarts.
+		if s.serviceName == "" {
+			s.serviceName = DBusServiceName
+		}
+		reply, err := conn.RequestName(s.serviceName, dbus.NameFlagDoNotQueue)
+		if err != nil {
+			return err
+		}
+		if reply != dbus.RequestNameReplyPrimaryOwner {
+			return fmt.Errorf("D-Bus name %s already owned", s.serviceName)
+		}
+		if err := s.writeServiceNameFile(); err != nil {
+			logging.Warn().Err(err).Msg("Failed to write D-Bus service name file")
+		}
 	}
-
+	s.conn = conn
 	s.started = true
 	logging.Info().Msg("D-Bus server started")
 	return nil
@@ -237,22 +179,13 @@ func (s *FileStatusDBusServer) Stop() {
 		return
 	}
 
-	// Don't close the channel again if it's already closed
-	select {
-	case <-s.stopChan:
-		// Channel is already closed
-	default:
-		close(s.stopChan)
-	}
-
 	if s.conn != nil {
-		// Release the D-Bus name before closing the connection
-		// This helps prevent name conflicts in subsequent runs
-		logging.Debug().Str("dbusName", DBusServiceName).Msg("Releasing D-Bus name")
-		if _, err := s.conn.ReleaseName(DBusServiceName); err != nil {
-			logging.Warn().Err(err).Msg("Failed to release D-Bus name")
+		if s.serviceName != "" {
+			if err := s.removeServiceNameFile(); err != nil {
+				logging.Warn().Err(err).Msg("Failed to remove D-Bus service name file")
+			}
 		}
-
+		// Closing this private connection releases the name.
 		// Unexport the objects to clean up resources
 		if err := s.conn.Export(nil, DBusObjectPath, DBusInterface); err != nil {
 			logging.Warn().Err(err).Msg("Failed to unexport D-Bus object")
@@ -266,11 +199,6 @@ func (s *FileStatusDBusServer) Stop() {
 			logging.Error().Err(err).Msg("Failed to close D-Bus connection")
 		}
 		s.conn = nil
-	}
-
-	// Remove the service name file
-	if err := s.removeServiceNameFile(); err != nil {
-		logging.Warn().Err(err).Msg("Failed to remove D-Bus service name file")
 	}
 
 	s.started = false
@@ -323,42 +251,37 @@ func (s *FileStatusDBusServer) SendFileStatusUpdate(path string, status string) 
 // writeServiceNameFile writes the D-Bus service name to a file for discovery by clients
 func (s *FileStatusDBusServer) writeServiceNameFile() error {
 	// Write the service name to a temporary file first, then rename atomically
-	tempFile := DBusServiceNameFile + ".tmp"
-
-	// Create the file with restricted permissions (only owner can read/write)
-	f, err := os.OpenFile(tempFile, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0600)
+	f, err := os.CreateTemp("/tmp", "onemount-dbus-service-name-*")
 	if err != nil {
 		return fmt.Errorf("failed to create service name file: %w", err)
 	}
+	tempFile := f.Name()
+	defer os.Remove(tempFile)
 	defer f.Close()
 
 	// Write the service name
-	if _, err := f.WriteString(DBusServiceName + "\n"); err != nil {
-		os.Remove(tempFile) // Clean up temp file on error
+	if _, err := f.WriteString(s.serviceName + "\n"); err != nil {
 		return fmt.Errorf("failed to write service name: %w", err)
 	}
 
 	// Sync to ensure data is written to disk
 	if err := f.Sync(); err != nil {
-		os.Remove(tempFile) // Clean up temp file on error
 		return fmt.Errorf("failed to sync service name file: %w", err)
 	}
 
 	// Close the file before renaming
 	if err := f.Close(); err != nil {
-		os.Remove(tempFile) // Clean up temp file on error
 		return fmt.Errorf("failed to close service name file: %w", err)
 	}
 
 	// Atomically rename the temp file to the final location
 	if err := os.Rename(tempFile, DBusServiceNameFile); err != nil {
-		os.Remove(tempFile) // Clean up temp file on error
 		return fmt.Errorf("failed to rename service name file: %w", err)
 	}
 
 	logging.Debug().
 		Str("file", DBusServiceNameFile).
-		Str("serviceName", DBusServiceName).
+		Str("serviceName", s.serviceName).
 		Msg("Wrote D-Bus service name to file for client discovery")
 
 	return nil
@@ -378,15 +301,13 @@ func (s *FileStatusDBusServer) removeServiceNameFile() error {
 	}
 
 	// Check if the file contains our service name
-	storedName := string(data)
-	// Trim whitespace and newlines
-	storedName = storedName[:len(storedName)-1] // Remove trailing newline
-	if storedName != DBusServiceName {
+	storedName := strings.TrimSpace(string(data))
+	if storedName != s.serviceName {
 		// File contains a different service name, don't remove it
 		logging.Debug().
 			Str("file", DBusServiceNameFile).
 			Str("storedName", storedName).
-			Str("ourName", DBusServiceName).
+			Str("ourName", s.serviceName).
 			Msg("Service name file contains different name, not removing")
 		return nil
 	}

@@ -2,6 +2,8 @@
 
 Newest entries first.
 
+- **2026-12-23** – [Desktop restart, account isolation and Debian package checks](./2026-12-23-desktop-and-package-checks.md)
+
 - **2026-12-23** – [Mounted browsing and save verification](./2026-12-23-browsing-and-save-checks.md)
 
 - **2026-12-23** – [Desktop host memory calibration](./2026-12-23-host-calibration.md)

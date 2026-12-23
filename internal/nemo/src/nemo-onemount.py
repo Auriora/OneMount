@@ -27,6 +27,14 @@ class OneMountExtension(GObject.GObject, Nemo.InfoProvider, Nemo.MenuProvider):
         self.dbus_proxy = None
         self._signals_connected = False
         self._retry_after = 0
+        if self.bus is not None:
+            try:
+                self.bus.add_signal_receiver(
+                    self._owner_changed, signal_name='NameOwnerChanged',
+                    dbus_interface='org.freedesktop.DBus', bus_name='org.freedesktop.DBus'
+                )
+            except Exception:
+                pass
         try:
             self.connect_to_dbus()
         except Exception:
@@ -41,6 +49,23 @@ class OneMountExtension(GObject.GObject, Nemo.InfoProvider, Nemo.MenuProvider):
 
         # Get list of OneMount mount points
         self.onemount_mounts = self._get_onemount_mounts() or []
+
+    def _owner_changed(self, name, old, new):
+        if not name.startswith('org.onemount.FileStatus.'):
+            return
+        self.dbus_proxy = None
+        self._retry_after = 0
+        self._mounts_cache_ts = 0
+        # The owner notification can precede publication of the discovery file.
+        GLib.timeout_add(100, self._refresh_after_restart)
+
+    def _refresh_after_restart(self):
+        self.onemount_mounts = self._get_cached_onemount_mounts(ttl_s=0)
+        self.connect_to_dbus()
+        self.setup_dbus_signals()
+        for path in list(self.file_status_cache):
+            self._invalidate(Gio.File.new_for_path(path))
+        return False
 
     def _discover_dbus_service_name(self):
         """Discover the D-Bus service name from the service name file"""
