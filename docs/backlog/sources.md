@@ -8,11 +8,12 @@ A OneDriver user reported apparent crashes under load and edits missing after On
 
 | Evidence and remaining uncertainty | Route |
 |---|---|
-| [Write and flush faults](../updates/2026-12-23-save-integrity.md#verification) passed through FUSE on the candidate branch. Real editor behavior remains open. | B001, B006 |
+| [Write and flush faults](../updates/2026-12-23-save-integrity.md#verification) passed through FUSE on the candidate branch. [OnlyOffice 10.0.0](../updates/2026-12-23-onlyoffice-save.md) displayed an error after an injected failed write in both formats. | B001, B006 |
 | The [save journal](../../internal/fs/save_journal.go) commits snapshots and replay records synchronously. Review older offline queue records separately. | B002, B008 |
 | The [generation worker](../../internal/fs/save_worker.go) passed delayed and duplicate completion tests with independent fixture downloads. | B003, B019 |
-| [File replacement](../../internal/fs/save_rename.go) retains the original through local commit and conditions remote publication on the observed revision. Verify live account support and actual editor calls. | B004, B006, B007 |
+| [File replacement](../../internal/fs/save_rename.go) retains the original through local commit and conditions remote publication on the observed revision. The observed editor used direct writes. Verify live account support for replacement separately. | B004, B006, B007 |
 | [Dirty content protection](../../internal/fs/save_protection.go) passed mounted copy and reopen, conflicting edit, deletion and eviction tests. Measure the effect of extra snapshots under pressure. | B005, B014 |
+| [T006 sign-in](../updates/2026-12-23-onlyoffice-save.md#additional-findings) failed after Microsoft accepted authentication. Reproduce redirect handling, encoding and refresh separately before changing production login. | B009, B032 |
 | Legacy [retry exhaustion](../../internal/fs/upload_manager.go#L389) marks an error and calls [cleanup](../../internal/fs/upload_manager.go#L774). Removal of tracking is confirmed. Loss of local bytes is unproven. | B007–B010 |
 | No demonstrated mount OOM. Separate watchdog, editor, mount and host events. Keep recovery mandatory and version history optional. Legacy [small uploads](../../internal/fs/upload_manager.go#L632) use memory below 100 MiB. Streaming and concurrency limits alone do not prove an aggregate ceiling. | B011–B017 |
 

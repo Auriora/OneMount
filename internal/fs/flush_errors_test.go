@@ -151,6 +151,12 @@ func TestUT_SaveWriteErrors(t *testing.T) {
 			fs.ClearTestHooks()
 			require.Equal(t, tc.n, n)
 			require.Equal(t, tc.want, status)
+			// OnlyOffice resizes the document even when the write failed.
+			resize := &fuse.SetAttrIn{}
+			resize.InHeader = header
+			resize.Valid = fuse.FATTR_SIZE
+			resize.Size = 1024
+			require.Equal(t, tc.want, fs.SetAttr(nil, resize, &fuse.AttrOut{}))
 			require.Equal(t, tc.want, fs.Fsync(nil, &fuse.FsyncIn{InHeader: header, Fh: 1}))
 			require.NoError(t, fd.Close())
 			for _, fh := range []uint64{2, 1} {

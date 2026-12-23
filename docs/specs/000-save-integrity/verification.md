@@ -11,14 +11,16 @@ last_reviewed: 2026-12-23
 
 ## Scope
 
-T001–T005 cover local FUSE operations and a simulated service. The [test record](../../updates/2026-12-23-save-integrity.md#verification) gives the checks and observed results by task.
+T001–T005 cover local FUSE operations and a simulated service. T006 adds [OnlyOffice desktop tests](../../updates/2026-12-23-onlyoffice-save.md). The [test record](../../updates/2026-12-23-save-integrity.md#verification) gives the checks and observed results by task.
 
 ## Quality Gates
 
 | Gate | Required? | Status | Evidence |
 |---|---|---|---|
 | Automated tests for T001–T005 | yes | passed | Docker unit, race and mounted integration selections |
-| Editor and live account validation | yes | pending | T006 and D001 |
+| Editor save, close, reopen and copy | yes | passed | T006 DOCX and XLSX |
+| Live new-file upload and download | yes | passed | T006 on one personal test account |
+| Conditional remote replacement | yes | pending | D001 |
 | Product documentation and rollback review | yes | pending | T007 |
 
 ## Validation Commands
@@ -26,6 +28,10 @@ T001–T005 cover local FUSE operations and a simulated service. The [test recor
 | Command | Purpose | Result | Evidence |
 |---|---|---|---|
 | `./scripts/timeout-test-wrapper.sh "^TestIT_FS_(Save\|FlushReturnsCacheFailure)" 60` | Mounted saves, failure and replay | passed | Ten focused tests with race detection |
+| `./scripts/timeout-test-wrapper.sh "^TestIT_FS_OnlyOffice$" 60` | Real editor save and reopen | passed | DOCX and XLSX |
+| `./scripts/timeout-test-wrapper.sh "^TestIT_FS_OnlyOfficeFullDisk$" 60` | Failed write warning and retained original | passed | Two dialogs inspected |
+| `./scripts/timeout-test-wrapper.sh "^TestIT_FS_OfficeReplay$" 60` | Direct writes and replacement | passed | Both formats |
+| `./scripts/timeout-test-wrapper.sh "^TestIT_FS_OfficeCloud$" 60` | OneDrive readback | passed | Two byte comparisons |
 
 ## Requirement Coverage
 
@@ -36,7 +42,7 @@ T001–T005 cover local FUSE operations and a simulated service. The [test recor
 | Requirement 3 | AC1 | T003 independent fixture readback | Live service timing |
 | Requirement 4 | AC1 | T004 interrupted moves and cross-directory overwrite | D001 |
 | Requirement 5 | AC1 | T005 mounted copy and independent service reads | Live multi-client changes |
-| Requirement 6 | pending | T006 | Real document qualification |
+| Requirement 6 | AC1 | T006 real document tests and OneDrive downloads | Live replacement remains open |
 
 ## Correctness Property Coverage
 
@@ -47,17 +53,18 @@ T001–T005 cover local FUSE operations and a simulated service. The [test recor
 | CP-003 | T003 | Delayed A and later C download | Account support |
 | CP-004 | T004 | Six interruption points | Conditional replacement |
 | CP-005 | T005 | Local copy and separate remote bytes | Account support |
-| CP-006 | T006 | Pending | OnlyOffice |
+| CP-006 | T006 | DOCX and XLSX reopened, copied and downloaded independently | Live phase used separate uploads |
 
 ## Scope Reconciliation Before Closure
 
-Keep the package active. T006 and T007 remain open. The [promotion map](canonical-context.md#promotion-map) lists the durable targets.
+Keep the package active. T007 remains open. The [promotion map](canonical-context.md#promotion-map) lists the durable targets.
 
 ## Evidence Log
 
 | Date | Scope | Observed outcome |
 |---|---|---|
 | 2026-12-23 | T001–T005 on fix/save-integrity | [45 unit passes, 42 integration passes, one existing skip and ten focused race-enabled integration passes](../../updates/2026-12-23-save-integrity.md#verification) |
+| 2026-12-23 | T006 on top of 18798d3 | [Editor, fault and replay matrix](../../updates/2026-12-23-onlyoffice-save.md#verification) |
 
 ## Residual Risks
 

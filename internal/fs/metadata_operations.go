@@ -203,6 +203,11 @@ func (f *Filesystem) SetAttr(_ <-chan struct{}, in *fuse.SetAttrIn, out *fuse.At
 		f.saveMu.Lock()
 		defer f.saveMu.Unlock()
 		inodeID = i.ID()
+		// OnlyOffice follows a failed write with a resize to the intended
+		// length. Do not truncate or zero-extend the last good working copy.
+		if i.writeFailure != 0 && truncateSize != 0 {
+			return fuse.Status(i.writeFailure)
+		}
 		fd, err := f.content.Open(inodeID)
 		if err != nil {
 			logging.LogError(err, "Failed to open file for truncation",

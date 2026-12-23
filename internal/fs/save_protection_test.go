@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
 	"time"
 
@@ -138,5 +139,37 @@ func TestUT_SaveCacheMiss(t *testing.T) {
 		require.Equal(t, fuse.EIO, open())
 		require.Equal(t, fuse.EIO, syncEdit(fs, node))
 		require.NoFileExists(t, fs.content.contentPath(node.ID()))
+	})
+}
+
+func TestUT_SaveEditorRefresh(t *testing.T) {
+	withSaveFS(t, func(fs *Filesystem, env *helpers.FSTestFixture) {
+		node := saveFile(t, fs, "document", "notes", "original")
+		node.SetHasChanges(false)
+		originalID := node.NodeID()
+		next := graph.DriveItem{ID: "document", Name: "notes", ETag: "other", Parent: &graph.DriveItemParent{ID: fs.root}, File: &graph.File{}}
+		require.Same(t, node, fs.refreshRemoteChild(&next))
+		require.Same(t, node, fs.GetNodeID(originalID))
+		writeEdit(t, fs, node, "modified")
+		require.Equal(t, fuse.OK, syncEdit(fs, node))
+		require.Equal(t, "base", fs.pendingSave(node.ID()).Entry.ETag)
+	})
+}
+
+func TestUT_SaveUnlinkLocalLock(t *testing.T) {
+	withSaveFS(t, func(fs *Filesystem, env *helpers.FSTestFixture) {
+		fs.SetOfflineMode(OfflineModeReadWrite)
+		node := saveFile(t, fs, "local-lock", ".~lock.notes.docx#", "lock")
+		require.Equal(t, fuse.OK, syncEdit(fs, node))
+		head := fs.pendingSave(node.ID())
+		require.NotNil(t, head)
+		require.Equal(t, fuse.OK, fs.Unlink(nil, &fuse.InHeader{NodeId: 1}, node.Name()))
+		require.NoError(t, fs.recoverSaves())
+		require.Nil(t, fs.pendingSave(node.ID()))
+		require.NoFileExists(t, filepath.Join(fs.saveDir(), head.Snapshot))
+		existing := saveFile(t, fs, "document", "notes", "saved")
+		require.Equal(t, fuse.OK, syncEdit(fs, existing))
+		require.Equal(t, fuse.Status(syscall.EBUSY), fs.Unlink(nil, &fuse.InHeader{NodeId: 1}, existing.Name()))
+		require.NotNil(t, fs.pendingSave(existing.ID()))
 	})
 }

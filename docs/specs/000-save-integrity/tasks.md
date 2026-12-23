@@ -9,7 +9,7 @@ last_reviewed: 2026-12-23
 
 # Tasks
 
-Read [requirements](requirements.md) and [design](design.md) together. See the [implementation evidence](../../updates/2026-12-23-save-integrity.md#verification) for T001–T005. Editor qualification and release review remain open.
+Read [requirements](requirements.md) and [design](design.md) together. See the [implementation evidence](../../updates/2026-12-23-save-integrity.md#verification) for T001–T005. See the [T006 editor and OneDrive results](../../updates/2026-12-23-onlyoffice-save.md#verification). Release review remains open.
 
 Keep test inputs independent of the production mount. Repeat the mounted and callback tests after changes to status lookup or descriptor ownership.
 
@@ -66,14 +66,14 @@ Validate write failures through a mounted filesystem as well as direct method te
   - Acceptance: Deliver stale metadata, remote edit or delete during local modification. Reopen and copy return the latest local bytes. Conflicting remote content is preserved separately and cache eviction skips dirty data.
   - Evidence: TestIT_FS_SaveProtection and TestIT_FS_SaveConditionalConflict passed mounted reopen and copy, stale metadata, edit, deletion, pre-sync delta, hydration refusal, eviction, conflict replay and independent server readback. TestUT_SaveCacheMiss and TestUT_SaveMissingRevision passed with the race detector.
 
-- [ ] T006 Reproduce OnlyOffice save, close, copy and reopen with real files
+- [x] T006 Reproduce OnlyOffice save, close, copy and reopen with real files
   - Depends on: T005
   - Requirement: Requirement 6, AC1
   - Property: CP-006
-  - Files: `internal/fs/fs_integration_test.go`, `internal/fs/upload_manager_test.go`
+  - Files: `internal/fs/onlyoffice_test.go`, `scripts/onlyoffice-save-probe.sh`, `internal/fs/metadata_operations.go`, `internal/fs/save_protection.go`, `internal/fs/save_journal.go`
   - Approach: Record sanitized filesystem call order for real DOCX and XLSX fixtures, replay direct writes and temporary replacement in integration tests.
   - Acceptance: Save a document in OnlyOffice, close, copy, reopen and download independently. A unique edit survives each read path. On failure capture the actual editor response and preserve a recoverable version. A simulated flag change cannot pass.
-  - Evidence: Pending. Original and edited fixture comparisons, observed editor version and save sequence.
+  - Evidence: OnlyOffice Desktop Editors 10.0.0 saved, closed and reopened DOCX and XLSX on Linux FUSE. Editor clipboard, OOXML inspection, external copy, fixture replay and live OneDrive downloads matched. TestIT_FS_OfficeCloud verified 25,638 and 8,528 bytes on the dedicated account. ENOSPC triggered a visible warning and both originals survived. See docs/updates/2026-12-23-onlyoffice-save.md.
 
 ## Review and promotion
 

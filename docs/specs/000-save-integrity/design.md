@@ -40,11 +40,15 @@ Release the inode write lock before looking up the path or deriving status. A ca
 
 Begin with a failing FUSE test. Keep test inputs independent of the production mount. Make commit idempotent for duplicate flushes on the same handle. After local commit the journal itself is the queue of record. A failed worker wake-up leaves the revision pending. Only failures before durable admission fail the save. Return EIO for an unexplained short write and preserve the error for sync. Test zero-length truncation and replacement across directories.
 
+### Editor saves
+
+[OnlyOffice 10.0.0](../../updates/2026-12-23-onlyoffice-save.md#observed-save-sequence) writes through an existing descriptor and sets the intended length even after a failed write. A subsequent nonzero resize must preserve that error and leave the working bytes intact. Directory refreshes must preserve inode identity across the write, resize and final flush. Verify reopening in the editor and compare the external copy to a separate download.
+
 ### Journal and replay
 
 Each staged revision is a private file in `saved-revisions` next to the mount database. Sync the file, link it under a unique name, sync the directory and write its description and generation to the synchronous bbolt bucket `save-heads-v1`. Repeated syncs without another edit reuse the head. Recover before starting transfer workers. Verify size and QuickXORHash before restoring a working copy. A divergent working file is retained separately. Unreferenced files never authorize an upload.
 
-A file replacement commits the new name, source, destination and recovery copy in one head. Directory moves use the existing mutation queue. Conditional requests use the observed ETag or require an absent destination. A worker can advance the base revision of a newer save. Only completion of the current generation can clear its head. A conflicting delta or rejected precondition freezes publication, retains local bytes and leaves the other client's version in OneDrive. A deletion leaves the local copy available. Unlink of a pending head returns EBUSY to prevent resurrection on replay.
+A file replacement commits the new name, source, destination and recovery copy in one head. Directory moves use the existing mutation queue. Conditional requests use the observed ETag or require an absent destination. A worker can advance the base revision of a newer save. Only completion of the current generation can clear its head. A conflicting delta or rejected precondition freezes publication, retains local bytes and leaves the other client's version in OneDrive. A deletion leaves the local copy available. An explicit unlink can cancel a new local creation by deleting its journal entry before removing its cache. A pending replacement, existing remote item, conflict or in-flight upload returns EBUSY.
 
 See the [implementation evidence](../../updates/2026-12-23-save-integrity.md#verification) for the limits of the fixture tests.
 

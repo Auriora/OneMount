@@ -1456,7 +1456,7 @@ func (f *Filesystem) getChildrenID(id string, auth *graph.Auth, forceRefresh boo
 	if inode == nil {
 		logger.Error().Str(logging.FieldID, id).Msg("Inode not found in cache")
 		defer func() {
-			logging.LogMethodExit(methodName, time.Since(startTime), children, errors.New(id+" not found in cache"))
+			logging.LogMethodExit(methodName, time.Since(startTime), len(children), errors.New(id+" not found in cache"))
 		}()
 		return children, errors.New(id + " not found in cache")
 	} else if !inode.IsDir() {
@@ -1467,7 +1467,7 @@ func (f *Filesystem) getChildrenID(id string, auth *graph.Auth, forceRefresh boo
 			Str(logging.FieldPath, inode.Path()).
 			Msg("Attempted to get children of ordinary file")
 		defer func() {
-			logging.LogMethodExit(methodName, time.Since(startTime), children, nil)
+			logging.LogMethodExit(methodName, time.Since(startTime), len(children), nil)
 		}()
 		return children, nil
 	}
@@ -1524,7 +1524,7 @@ func (f *Filesystem) getChildrenID(id string, auth *graph.Auth, forceRefresh boo
 				}
 
 				defer func() {
-					logging.LogMethodExit(methodName, time.Since(startTime), children, nil)
+					logging.LogMethodExit(methodName, time.Since(startTime), len(children), nil)
 				}()
 				return children, nil
 			}
@@ -1578,7 +1578,7 @@ func (f *Filesystem) getChildrenID(id string, auth *graph.Auth, forceRefresh boo
 			}
 
 			defer func() {
-				logging.LogMethodExit(methodName, time.Since(startTime), children, nil)
+				logging.LogMethodExit(methodName, time.Since(startTime), len(children), nil)
 			}()
 			return children, nil
 		}
@@ -1619,7 +1619,7 @@ func (f *Filesystem) getChildrenID(id string, auth *graph.Auth, forceRefresh boo
 					Msg("Prefetch completed, returning cached children")
 			}
 			defer func() {
-				logging.LogMethodExit(methodName, time.Since(startTime), prefetched, nil)
+				logging.LogMethodExit(methodName, time.Since(startTime), len(prefetched), nil)
 			}()
 			return prefetched, nil
 		}
@@ -1768,7 +1768,7 @@ func (f *Filesystem) getChildrenID(id string, auth *graph.Auth, forceRefresh boo
 				Msg("We are offline, and no children found in cache. " +
 					"Pretending there are no children.")
 			defer func() {
-				logging.LogMethodExit(methodName, time.Since(startTime), children, nil)
+				logging.LogMethodExit(methodName, time.Since(startTime), len(children), nil)
 			}()
 			return children, nil
 		}
@@ -1802,16 +1802,10 @@ func (f *Filesystem) getChildrenID(id string, auth *graph.Auth, forceRefresh boo
 			continue
 		}
 		// we will always have an id after fetching from the server
-		f.saveMu.Lock()
-		if f.saveForRemote(item.ID) != nil || f.protectedSave(item.ID) {
-			f.saveMu.Unlock()
+		child := f.refreshRemoteChild(item)
+		if child == nil {
 			continue
 		}
-		child := NewInodeDriveItem(item)
-		f.InsertNodeID(child)
-		f.metadata.Store(child.DriveItem.ID, child)
-		f.persistMetadataEntry(child.DriveItem.ID, child)
-		f.saveMu.Unlock()
 
 		entry := newChildSnapshot(child)
 		materializedChildren = append(materializedChildren, entry)
@@ -1899,7 +1893,7 @@ func (f *Filesystem) getChildrenID(id string, auth *graph.Auth, forceRefresh boo
 	}
 
 	defer func() {
-		logging.LogMethodExit(methodName, time.Since(startTime), children, nil)
+		logging.LogMethodExit(methodName, time.Since(startTime), len(children), nil)
 	}()
 	return children, nil
 }
@@ -2229,7 +2223,7 @@ func (f *Filesystem) GetChildrenPath(path string, auth *graph.Auth) (map[string]
 	}
 
 	defer func() {
-		logging.LogMethodExit(methodName, time.Since(startTime), children, nil)
+		logging.LogMethodExit(methodName, time.Since(startTime), len(children), nil)
 	}()
 	return children, nil
 }

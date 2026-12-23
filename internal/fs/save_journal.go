@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/auriora/onemount/internal/graph"
@@ -323,5 +324,28 @@ func (f *Filesystem) recoverSaves() error {
 		f.persistMetadataEntry(id, inode)
 		f.restoreStatus(r)
 	}
+	return nil
+}
+
+// An editor can explicitly unlink a newly created local file (such as
+// its lock file) before reconnect. Retire the durable intent first so
+// neither the uploader nor a restart can recreate the deleted name.
+// The caller holds saveMu. Never cancel replacements or in-flight writes.
+func (f *Filesystem) cancelLocalCreate(r *saveRevision) error {
+	id := r.Entry.ID
+	if !isLocalID(id) || r.Entry.RemoteID != "" || r.Move != nil || r.Conflict != "" || f.activeSaves[id] != nil {
+		return syscall.EBUSY
+	}
+	if err := f.db.Update(func(tx *bolt.Tx) error {
+		b := tx.Bucket(saveBucket)
+		if b == nil {
+			return syscall.EIO
+		}
+		return b.Delete([]byte(id))
+	}); err != nil {
+		return err
+	}
+	f.saveHeads.Delete(id)
+	_ = os.Remove(filepath.Join(f.saveDir(), r.Snapshot))
 	return nil
 }

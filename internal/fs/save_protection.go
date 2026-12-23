@@ -141,3 +141,30 @@ func (f *Filesystem) ensureSavedContent(inode *Inode) error {
 func isRevisionConflict(err error) bool {
 	return errors.Is(err, graph.ErrRevisionConflict)
 }
+
+// A directory refresh can run between an editor's open and write. Keep
+// the kernel's existing node and the directory entry on the same inode.
+func (f *Filesystem) refreshRemoteChild(item *graph.DriveItem) *Inode {
+	f.saveMu.Lock()
+	defer f.saveMu.Unlock()
+	if f.saveForRemote(item.ID) != nil || f.protectedSave(item.ID) {
+		return nil
+	}
+	var child *Inode
+	if v, ok := f.metadata.Load(item.ID); ok {
+		child = v.(*Inode)
+		child.mu.Lock()
+		// Keep the revision an open editor actually read. The upload
+		// precondition must not be silently advanced by a listing.
+		if !f.content.IsOpen(item.ID) {
+			child.DriveItem = *item
+		}
+		child.mu.Unlock()
+	} else {
+		child = NewInodeDriveItem(item)
+	}
+	f.InsertNodeID(child)
+	f.metadata.Store(item.ID, child)
+	f.persistMetadataEntry(item.ID, child)
+	return child
+}

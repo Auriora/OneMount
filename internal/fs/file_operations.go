@@ -420,9 +420,10 @@ func (f *Filesystem) Unlink(_ <-chan struct{}, in *fuse.InHeader, name string) f
 	f.saveMu.Lock()
 	defer f.saveMu.Unlock()
 	id := child.ID()
-	if f.pendingSave(id) != nil {
-		// Deleting only the cache would resurrect the file on replay.
-		return fuse.Status(syscall.EBUSY)
+	if head := f.pendingSave(id); head != nil {
+		if err := f.cancelLocalCreate(head); err != nil {
+			return cacheErrorStatus(err)
+		}
 	}
 	path := child.Path()
 	ctx := logging.DefaultLogger.With().
