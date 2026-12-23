@@ -799,8 +799,8 @@ The following are NOT acceptable:
 ### Related Documentation
 
 - [D-Bus Integration Guide](./manual-dbus-integration-guide.md)
-- [Extended Attributes Documentation](../2-architecture/extended-attributes.md)
-- [File Status System](../2-architecture/file-status.md)
+- [Extended Attributes Documentation](../guides/troubleshooting/xattr-issues.md)
+- [File Status System](../guides/developer/dbus-integration.md)
 
 ### Related Requirements
 

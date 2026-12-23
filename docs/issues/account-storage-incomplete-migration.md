@@ -1,5 +1,7 @@
 # Account-Based Storage Incomplete Migration
 
+> **Planning update** — B018 tracks verification after the account storage follow-up. Confirm the affected build before applying these proposed fixes. See the [backlog](../backlog/README.md), [source ledger](../backlog/sources.md) and [roadmap](../roadmap/README.md).
+
 **Date**: 2026-01-27  
 **Severity**: CRITICAL  
 **Status**: Identified - Requires Fix

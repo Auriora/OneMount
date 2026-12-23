@@ -2,6 +2,11 @@
 
 Newest entries first.
 
+- **2026-12-23** – [Documentation reconciliation and branch review](./2026-12-23-documentation-reconciliation.md)
+
+- **2026-12-23** – [Legacy documentation and Git archive review](./2026-12-23-legacy-document-review.md)
+- **2026-12-23** – [SLM production planning and reconciliation](./2026-12-23-slm-production-planning.md)
+- **2026-12-23** – [OneMount production risk review](./2026-12-23-production-risk-review.md)
 - **2026-04-12** – [Test Coverage Backlog Implementation (46 tests)](./2026-04-12-191500-test-coverage-backlog-implementation.md)
 - **2026-02-13** – [Task 9.4: Comprehensive Security Documentation Complete](./2026-02-13-120920-task-9-4-security-documentation-complete.md)
 - **2026-01-29** – [Offline Read/Write Conflict Cleanup](./2026-01-29-210017-offline-readwrite-conflicts-cleanup.md)
@@ -87,8 +92,8 @@ Newest entries first.
 - **2025-11-12** – [User Notification Requirements Update](./2025-11-12-user-notification-requirements.md)
 - **2025-11-12** – [Retest Tasks Integration into Main Task List](./2025-11-12-retest-tasks-integration.md)
 - **2025-11-12** – [Retest Checklist Conversion to Kiro Spec Tasks](./2025-11-12-retest-checklist-conversion.md)
-- **2025-11-12** – [Phase Renumbering Complete - 2025-11-12](./2025-11-12-phase-renumbering-complete.md)
-- **2025-11-12** – [Phase Renaming Summary](./2025-11-12-phase-renaming-summary.md)
+- **2025-11-12** – [Phase Renumbering Complete - 2025-11-12](https://github.com/Auriora/OneMount/blob/11cf3e9a36a6d5d96ee6cf9a5a7b124d95f86523/docs/updates/2025-11-12-phase-renumbering-complete.md)
+- **2025-11-12** – [Phase Renaming Summary](https://github.com/Auriora/OneMount/blob/11cf3e9a36a6d5d96ee6cf9a5a7b124d95f86523/docs/updates/2025-11-12-phase-renaming-summary.md)
 - **2025-11-12** – [Offline Mode Requirements Update](./2025-11-12-offline-mode-requirements-update.md)
 - **2025-11-12** – [Offline Functionality Requirements Update](./2025-11-12-offline-functionality-requirements-update.md)
 - **2025-11-12** – [Directory Deletion Testing Implementation](./2025-11-12-directory-deletion-testing.md)

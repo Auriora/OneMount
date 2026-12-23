@@ -4,7 +4,7 @@ This document outlines the best practices for writing tests in the OneMount proj
 
 ## Test Architecture Overview
 
-OneMount follows a comprehensive test architecture designed to ensure code quality and reliability. For detailed information about the test architecture, refer to the [Test Architecture Design](/docs/2-architecture-and-design/test-architecture-design.md) document.
+OneMount follows a comprehensive test architecture designed to ensure code quality and reliability. For detailed information about the test architecture, refer to the [Test Architecture Design](../../2-architecture/test-architecture-design.md) document.
 
 This guide covers the following key areas:
 1. **Test Types and Classification** - The different types of tests used in the project
@@ -166,7 +166,7 @@ func TestFileOperations(t *testing.T) {
 
 ## Test ID Structure and Naming Conventions
 
-Clear and descriptive test names help understand what is being tested and what the expected outcome is. OneMount follows a structured approach to test IDs and function naming. For a complete reference of test case definitions, see [Test Case Definitions](/docs/testing/old%20tests/test_case_definitions.md).
+Clear and descriptive test names help understand what is being tested and what the expected outcome is. OneMount follows a structured approach to test IDs and function naming. See the [test case traceability matrix](../test-cases-traceability-matrix.md) for mappings.
 
 ### Test ID Structure
 
@@ -762,7 +762,6 @@ To list all test IDs in the registry:
 ./test_id_registry.py list
 ```
 
-For more information, see the [Test ID Registry README](../../test_id_registry_README.md).
 
 ## Development Scripts and Output
 

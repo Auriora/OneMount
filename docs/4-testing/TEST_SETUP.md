@@ -6,71 +6,23 @@ This document describes the test environment setup for OneMount, including Docke
 
 ## Authentication Reference System
 
-### Reference-Based Authentication (NEW)
+### Reference-based authentication
 
-**CRITICAL**: OneMount now uses a reference-based authentication system that eliminates token copying and symlinking.
+Use a separate test account and a disposable mount. The [authentication helper](../../scripts/setup-auth-reference.sh) chooses a candidate from legacy locations using size and modification time. It does not validate account ownership and its one-level glob misses `accounts/<hash>/auth_tokens.json`. Check [token lookup](../guides/developer/authentication-token-paths-v2.md) before relying on automatic discovery.
 
-#### Setup Process
+On an isolated test host with the intended credentials available, generate the local reference:
 
 ```bash
-# 1. Authenticate with OneMount (creates tokens in canonical location)
-./build/onemount --auth-only
-
-# 2. Set up authentication reference system
 ./scripts/setup-auth-reference.sh
-
-# This creates:
-# - docker/compose/docker-compose.auth.yml (Docker override)
-# - .env.auth (environment configuration)
-# - Direct reference to canonical token location (no copying)
 ```
-
-#### How It Works
-
-1. **Canonical Location**: Tokens remain in their original location (e.g., `~/.cache/onedriver/*/auth_tokens.json`)
-2. **Reference Configuration**: `setup-auth-reference.sh` finds the newest valid tokens and creates reference configuration
-3. **Docker Integration**: `docker-compose.auth.yml` mounts the canonical location into containers
-4. **Automatic Updates**: When tokens are refreshed, just run `setup-auth-reference.sh` again
-
-#### Key Benefits
-
-- ✅ **Single source of truth**: Tokens stay in canonical location
-- ✅ **No duplication**: No copying or symlinking required  
-- ✅ **Automatic updates**: Refreshed tokens are immediately available
-- ✅ **Container isolation**: Docker mounts reference location read-only
 
 ### Token Validation
 
-To verify the reference system is working:
-
-```bash
-# Check if reference system is configured
-ls -la docker/compose/docker-compose.auth.yml
-cat .env.auth
-
-# Test authentication in Docker container
-docker compose -f docker/compose/docker-compose.test.yml \
-  -f docker/compose/docker-compose.auth.yml run --rm test-runner \
-  bash -c "ls -la \$ONEMOUNT_AUTH_PATH && echo 'Auth reference working'"
-```
+Check the generated `docker/compose/docker-compose.auth.yml` privately. Confirm the host source directory belongs to the disposable test account, the mount is read-only and the container path matches `ONEMOUNT_AUTH_PATH`. Stop if discovery selected a personal account or cannot locate the test credentials. Never commit credentials or paste the generated file into issue reports.
 
 ### Token Refresh
 
-When tokens expire, refresh them and update the reference:
-
-```bash
-# 1. Re-authenticate (creates new tokens in canonical location)
-./build/onemount --auth-only
-
-# 2. Update reference system to point to new tokens
-./scripts/setup-auth-reference.sh
-
-# The reference system automatically finds the newest valid tokens
-```
-
-### Legacy Authentication (DEPRECATED)
-
-**WARNING**: The old system of copying tokens to `test-artifacts/.auth_tokens.json` is deprecated and should not be used. Use the reference-based system instead.
+Refresh the dedicated account outside the container, then recheck the selected reference. Regenerate it when the source path changes. Do not copy token JSON into test artifacts.
 
 ## Test Data
 
@@ -132,43 +84,7 @@ Two Docker images are used for testing:
 
 ### Running Tests
 
-**IMPORTANT**: Always include the authentication override for integration/system tests:
-
-```bash
-# Unit tests (no authentication required)
-docker compose -f docker/compose/docker-compose.test.yml run --rm unit-tests
-
-# Integration tests (requires FUSE and authentication)
-docker compose -f docker/compose/docker-compose.test.yml \
-  -f docker/compose/docker-compose.auth.yml run --rm integration-tests
-
-# System tests (requires authentication)
-docker compose -f docker/compose/docker-compose.test.yml \
-  -f docker/compose/docker-compose.auth.yml run --rm system-tests
-
-# All tests with authentication
-docker compose -f docker/compose/docker-compose.test.yml \
-  -f docker/compose/docker-compose.auth.yml run --rm test-runner all
-
-# Interactive shell for debugging
-docker compose -f docker/compose/docker-compose.test.yml \
-  -f docker/compose/docker-compose.auth.yml run --rm shell
-```
-
-### Timeout Protection for Hanging Tests
-
-**CRITICAL**: Some FUSE filesystem tests may hang indefinitely. Use timeout protection:
-
-```bash
-# Use timeout wrapper for potentially hanging tests
-./scripts/timeout-test-wrapper.sh "TestIT_FS_ETag_01_CacheValidationWithTimeoutFix" 60
-
-# The wrapper provides:
-# - Hard timeout enforcement (kills hanging processes)
-# - Progress monitoring with heartbeat  
-# - Container cleanup
-# - Detailed logging to test-artifacts/debug/
-```
+Use the [Docker commands and timeout wrapper](README.md#test-execution). Authenticated runs require `-f docker/compose/docker-compose.auth.yml`. Verify that the wrapper selected the expected test before recording a result.
 
 ### Environment Validation
 
@@ -221,35 +137,7 @@ Test artifacts are stored in `test-artifacts/` directory:
 
 ### Authentication Reference Issues
 
-If system tests fail with authentication errors:
-
-1. **Check reference system setup**:
-   ```bash
-   # Verify reference files exist
-   ls -la docker/compose/docker-compose.auth.yml .env.auth
-   
-   # Check environment configuration
-   cat .env.auth
-   ```
-
-2. **Verify canonical tokens exist and are valid**:
-   ```bash
-   # Check if setup script can find tokens
-   ./scripts/setup-auth-reference.sh
-   ```
-
-3. **Test authentication in container**:
-   ```bash
-   docker compose -f docker/compose/docker-compose.test.yml \
-     -f docker/compose/docker-compose.auth.yml run --rm shell \
-     bash -c "ls -la \$ONEMOUNT_AUTH_PATH"
-   ```
-
-4. **Re-authenticate if tokens are expired**:
-   ```bash
-   ./build/onemount --auth-only
-   ./scripts/setup-auth-reference.sh
-   ```
+Check [token validation](#token-validation) and confirm that the account is authorized. An existing override does not establish that the credential is valid. If only account-based storage exists, review the discovery limitation above before regenerating the override.
 
 ### Docker Issues
 
@@ -290,23 +178,7 @@ If tests fail with network errors:
 
 ## CI/CD Integration
 
-For GitHub Actions or other CI/CD systems:
-
-1. Store auth tokens as encrypted secrets
-2. Mount secrets as environment variables
-3. Use the `ONEMOUNT_AUTH_TOKENS` environment variable
-4. Clean up test data after test runs
-5. Use separate test accounts per CI environment
-
-Example GitHub Actions secret setup:
-
-```yaml
-- name: Run system tests
-  env:
-    ONEMOUNT_AUTH_TOKENS: ${{ secrets.ONEDRIVE_TEST_TOKENS }}
-  run: |
-    docker compose -f docker/compose/docker-compose.test.yml run --rm system-tests
-```
+Provision a disposable test account using your CI secret store. Supply the verified local Compose override in the isolated runner. Apply the same [Docker and timeout rules](README.md#test-execution) and exclude credentials, local reference files and sensitive logs from published artifacts.
 
 ## Maintenance
 
@@ -328,7 +200,7 @@ To update test files in OneDrive:
 
 ## References
 
-- [Docker Test Environment Design](../../.kiro/specs/system-verification-and-fix/design.md)
-- [Test Requirements](../../.kiro/specs/system-verification-and-fix/requirements.md)
+- [Archived system verification design](../../.kiro/specs/archive/system-verification-and-fix/design.md)
+- [Archived system verification requirements](../../.kiro/specs/archive/system-verification-and-fix/requirements.md)
 - [Docker Compose Configuration](../../docker/compose/docker-compose.test.yml)
-- [Test Entrypoint Script](../../packaging/docker/test-entrypoint.sh)
+- [Test Entrypoint Script](../../docker/scripts/test-entrypoint.sh)

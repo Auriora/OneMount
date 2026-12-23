@@ -234,8 +234,8 @@ Track metrics:
 
 ## References
 
-- [Requirement 2D: FUSE Operation Performance](../../1-requirements/software-requirements-specification.md#requirement-2d)
-- [Metadata Request Manager Implementation](../../../internal/fs/metadata_request_manager.go)
+- [Current specific requirements](../../1-requirements/srs/3-specific-requirements.md)
+- [Metadata Request Manager Implementation](../../../internal/fs/metadata_priority.go)
 - [Filesystem Integration](../../../internal/fs/filesystem_types.go)
 
 ## Related ADRs

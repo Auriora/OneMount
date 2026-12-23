@@ -193,13 +193,13 @@ The project has several GitHub Actions workflows:
 
 The OneMount project follows a set of comprehensive coding standards and best practices. For detailed guidelines, refer to the documents in the `docs/guides/` directory:
 
-- [Coding Standards](../docs/guides/coding-standards.md) - Main entry point for all coding standards
-- [Design Guidelines](../docs/guides/design-guidelines.md) - Guidelines for designing components
-- [Logging Guidelines](../docs/guides/logging-guidelines.md) - Guidelines for structured logging
-- [Logging Examples](../docs/guides/logging-examples.md) - Examples of proper logging
-- [Test Guidelines](../docs/guides/testing/test-guidelines.md) - Best practices for writing tests
-- [Threading Guidelines](../docs/guides/threading-guidelines.md) - Guidelines for concurrent programming
-- [D-Bus Integration](../docs/guides/dbus-integration.md) - Guidelines for D-Bus integration
+- [Coding Standards](../docs/guides/developer/coding-standards.md) - Main entry point for all coding standards
+- [Design Guidelines](../docs/guides/developer/design-guidelines.md) - Guidelines for designing components
+- [Logging Guidelines](../docs/guides/developer/logging-guidelines.md) - Guidelines for structured logging
+- [Logging Examples](../docs/guides/developer/logging-examples.md) - Examples of proper logging
+- [Test Guidelines](../docs/4-testing/guides/test-guidelines.md) - Best practices for writing tests
+- [Threading Guidelines](../docs/guides/developer/threading-guidelines.md) - Guidelines for concurrent programming
+- [D-Bus Integration](../docs/guides/developer/dbus-integration.md) - Guidelines for D-Bus integration
 
 Here's a summary of key best practices:
 

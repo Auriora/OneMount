@@ -83,7 +83,7 @@ modinfo fuse
 
 #### Fedora/CentOS/RHEL
 
-Users on Fedora/CentOS/RHEL systems are recommended to install OneMount from [COPR](https://copr.fedorainfracloud.org/coprs/auriora/OneMount/).
+Check [COPR](https://copr.fedorainfracloud.org/coprs/auriora/OneMount/) for a build matching your distribution first. [Issue 124](https://github.com/Auriora/OneMount/issues/124) reports missing Fedora 43 packages. If a matching build exists, follow these steps. Otherwise use the [source build](#building-from-source).
 
 1. Enable the COPR repository:
    ```bash
@@ -231,9 +231,9 @@ If you encounter issues with onemount, here are some common problems and solutio
 
 | Issue | Solution |
 | ----- | -------- |
-| Filesystem appears to hang or "freeze" | The filesystem may have crashed. Restart by unmounting and remounting: `fusermount3 -uz $MOUNTPOINT` and then remount. |
-| "Read-only filesystem" error | Your computer is likely offline. onemount automatically switches to read-only mode when offline. It will restore write access when you reconnect. |
-| Need to reset onemount completely | Delete all cached local data by running `onemount -w` or removing mounts through the GUI. |
+| Filesystem appears to hang or freeze | Preserve open edits outside the mount and inspect the service logs before a normal unmount. |
+| Read-only filesystem error | Check mount permissions and local cache access. Offline mode permits cached edits. Uncached files may require a connection. |
+| Reset requested | Follow [emergency recovery](troubleshooting-guide.md#emergency-recovery) first. Resetting the cache can discard pending edits and credentials. |
 
 For more detailed troubleshooting:
 

@@ -1,5 +1,7 @@
 # TODO Comments Summary
 
+> **Planning update** — B019 reconciles the April test count. B024, B025, B031, B034 and B035 retain the other work. See the [backlog](../backlog/README.md), [source ledger](../backlog/sources.md) and [roadmap](../roadmap/README.md).
+
 This document summarizes all the TODO comments remaining in the codebase.
 
 ## Overview

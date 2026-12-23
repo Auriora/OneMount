@@ -218,7 +218,7 @@ Comprehensive statistics via `onemount --stats`:
 
 ### Security
 
-- **Token Encryption**: AES-256 encryption for authentication tokens at rest
+- **Correction (2026-12-23)** — The previous encryption claim is unsupported. See [token storage protection](docs/2-architecture/authentication.md#storage-protection) before handling cached credentials.
 - **File Permissions**: Token files created with 0600 permissions (owner only)
 - **TLS 1.2+**: All Microsoft Graph API communication uses HTTPS/TLS 1.2 or higher
 - **Certificate Validation**: Certificate chain validation enforced

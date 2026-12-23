@@ -1,5 +1,7 @@
 # OneMount Troubleshooting Guide
 
+> **Missing an edit?** Use Save As to save any open document outside the mount before closing the editor. Keep the existing cache intact. Follow [emergency recovery](#emergency-recovery) before restarting, resetting or changing credentials.
+
 ## Table of Contents
 1. [Common Issues](#common-issues)
 2. [Installation Problems](#installation-problems)
@@ -35,14 +37,7 @@
    ps aux | grep onemount
    ```
 
-2. **Unmount and remount the filesystem:**
-   ```bash
-   # Force unmount
-   fusermount3 -uz /path/to/mount/point
-   
-   # Wait a moment, then remount
-   onemount /path/to/mount/point
-   ```
+2. **Preserve outstanding edits.** Check [emergency recovery](#emergency-recovery). Once files are safe and applications are closed, try a normal unmount with `fusermount3 -u /path/to/mount/point`. If it reports a busy mount, identify the open files first.
 
 3. **Check system logs for errors:**
    ```bash
@@ -57,7 +52,7 @@
 - File operations fail with permission errors
 
 **Causes:**
-- Computer is offline (OneMount automatically switches to read-only mode)
+- The mount or its local cache is unwritable. Offline mode allows cached edits, but uncached content may be unavailable.
 - Network connectivity issues
 - Authentication token has expired
 
@@ -70,7 +65,7 @@
 2. **Verify OneMount can reach Microsoft Graph API:**
    ```bash
    # Enable debug logging to see network requests
-   ONEMOUNT_DEBUG=1 onemount /path/to/mount/point
+   onemount --log debug /path/to/mount/point
    ```
 
 3. **Check authentication status:**
@@ -98,12 +93,7 @@
    onemount --stats /path/to/mount/point
    ```
 
-2. **Force synchronization:**
-   ```bash
-   # Unmount and remount to trigger sync
-   fusermount3 -uz /path/to/mount/point
-   onemount /path/to/mount/point
-   ```
+2. **Check for failed uploads.** Compare an independent download with your saved local copy. Remounting cannot guarantee that a failed upload will retry.
 
 3. **Check for conflicts:**
    ```bash
@@ -164,11 +154,7 @@ go version
 - "Authentication failed" messages
 
 **Solutions:**
-1. **Clear existing authentication:**
-   ```bash
-   # Remove cached authentication tokens
-   rm -f ~/.config/onemount/.auth_tokens.json
-   ```
+1. **Check the affected account** using the [authentication guide](authentication-security-guide.md). Keep other accounts and pending changes intact.
 
 2. **Try authentication-only mode:**
    ```bash
@@ -301,22 +287,16 @@ go version
 **Solutions:**
 1. **Check available disk space:**
    ```bash
-   df -h /path/to/mount/point
+   df -h ~/.cache/onemount
    ```
 
 2. **Monitor transfer progress:**
    ```bash
    # Enable debug logging to see transfer details
-   ONEMOUNT_DEBUG=1 onemount /path/to/mount/point
+   onemount --log debug /path/to/mount/point
    ```
 
-3. **Resume interrupted transfers:**
-   ```bash
-   # OneMount automatically resumes interrupted transfers
-   # If stuck, unmount and remount to retry
-   fusermount3 -uz /path/to/mount/point
-   onemount /path/to/mount/point
-   ```
+3. **Check whether the transfer resumed.** Verify the result independently. If a revision is missing, follow [emergency recovery](#emergency-recovery) before restarting the service.
 
 ### Permission Errors
 
@@ -366,11 +346,9 @@ OneMount uses extended attributes (xattrs) to store file status information that
 # Check if your filesystem supports extended attributes
 getfattr --version
 
-# Test extended attributes on your mount point
-touch /path/to/mount/point/test_file
-setfattr -n user.test -v "test_value" /path/to/mount/point/test_file
-getfattr -n user.test /path/to/mount/point/test_file
-rm /path/to/mount/point/test_file
+# Inspect a known file without modifying it
+getfattr -d /path/to/mount/point/example.txt
+
 ```
 
 **Check OneMount's Extended Attribute Status:**
@@ -397,10 +375,12 @@ onemount --stats /path/to/mount/point | grep -i xattr
    echo $DBUS_SESSION_BUS_ADDRESS
    
    # Monitor D-Bus signals from OneMount
-   dbus-monitor --session "interface='com.github.jstaf.onedriver.FileStatus'"
+   dbus-monitor --session "interface='org.onemount.FileStatus'"
    ```
 
 **Note:** Extended attributes are optional. OneMount will work without them, but some visual features (like file status icons in file managers) may not be available.
+
+See the [D-Bus interface guide](../developer/dbus-integration.md) for the object path and status methods.
 
 ## Performance Issues
 
@@ -418,11 +398,7 @@ onemount --stats /path/to/mount/point | grep -i xattr
    top -p $(pgrep onemount)
    ```
 
-2. **Clear cache if needed:**
-   ```bash
-   # Reset OneMount completely (will re-download files)
-   onemount -w /path/to/mount/point
-   ```
+2. **Check local free space.** Leave enough room for writes and uploads. Avoid deleting cache contents during diagnosis.
 
 3. **Optimize cache settings:**
    ```bash
@@ -486,19 +462,9 @@ onemount --stats /path/to/mount/point | grep -i xattr
    ps aux | grep onemount | awk '{print $6/1024 " MB"}'
    ```
 
-2. **Configure cache size limits:**
-   ```yaml
-   # ~/.config/onemount/config.yml
-   cache:
-     maxSizeMB: 5000  # Limit cache to 5 GB
-     expirationDays: 30
-   ```
+2. **Limit concurrent transfers.** Reduce hydration workers if many files are being opened together. A disk cache limit does not cap process memory.
 
-3. **Restart OneMount if memory usage is excessive:**
-   ```bash
-   fusermount3 -uz /path/to/mount/point
-   onemount /path/to/mount/point
-   ```
+3. **Check for termination events.** Compare service logs with the system journal. Protect edits before restarting any processes.
 
 4. **Monitor for memory leaks:**
    ```bash
@@ -529,12 +495,7 @@ onemount --stats /path/to/mount/point | grep -i xattr
    - Don't poll statistics continuously
    - Use longer intervals between checks (>60 seconds)
 
-3. **Optimize database:**
-   ```bash
-   # Unmount and remount to rebuild indexes
-   fusermount3 -uz /path/to/mount/point
-   onemount /path/to/mount/point
-   ```
+3. **Record the timing and size of the affected cache** before reporting slow queries. Avoid repeated calls during an upload backlog.
 
 ## Socket.IO Realtime Notification Issues
 
@@ -641,12 +602,12 @@ onemount --stats /path/to/mount/point | grep -A 20 "Realtime"
    Error: 401 Unauthorized
    ```
    - **Cause**: Token expired or invalid
-   - **Solution**: Re-authenticate with `onemount --auth-only`
+   - **Solution**: Re-authenticate with `onemount --auth-only /path/to/mount/point`
 
 **Enable Socket.IO debug logging:**
 ```bash
 # Set log level to debug for detailed Socket.IO logs
-ONEMOUNT_LOG_LEVEL=debug onemount /path/to/mount/point
+onemount --log debug /path/to/mount/point
 
 # Look for Socket.IO-specific log entries:
 # - "Engine.IO handshake completed"
@@ -678,30 +639,9 @@ curl -I https://graph.microsoft.com/v1.0/subscriptions/socketIo
 - Cache cleanup not running
 
 **Solutions:**
-1. **Force cache invalidation:**
-   ```bash
-   # Unmount and remount to trigger full sync
-   fusermount3 -uz /path/to/mount/point
-   onemount /path/to/mount/point
-   ```
-
-2. **Check delta sync status:**
-   ```bash
-   # View last sync time and delta link
-   onemount --stats /path/to/mount/point | grep -A 5 "Delta Sync"
-   ```
-
-3. **Clear specific file from cache:**
-   ```bash
-   # Remove file to force re-download
-   rm /path/to/mount/point/file.txt
-   # Access file again to re-download
-   cat /path/to/mount/point/file.txt
-   ```
-
-4. **Enable explicit cache invalidation:**
-   - This is handled automatically by delta sync
-   - If issues persist, check logs for delta sync errors
+1. **Preserve the visible version.** Save a separate local copy before diagnosing stale data.
+2. **Check the mount log** for failed delta requests and pending uploads.
+3. **Compare the two versions.** Download the cloud file through OneDrive into a different local folder. Compare with the preserved copy and check version history. Deleting the mounted file can delete the cloud item too.
 
 ### Cache Growing Too Large
 
@@ -725,68 +665,20 @@ curl -I https://graph.microsoft.com/v1.0/subscriptions/socketIo
    du -sh ~/.cache/onemount/
    ```
 
-2. **Configure cache size limit:**
-   ```yaml
-   # ~/.config/onemount/config.yml
-   cache:
-     maxSizeMB: 5000  # 5 GB limit
-     expirationDays: 30
-     cleanupIntervalHours: 24
-   ```
+2. **Review cache settings.** The configuration accepts `maxCacheSize` in bytes, `cacheExpiration` in days and `cacheCleanupInterval` in hours. Check the [configuration reference](../../../README.md#configuration) before changing retention.
 
-3. **Manually trigger cache cleanup:**
-   ```bash
-   # Unmount and remount to trigger cleanup
-   fusermount3 -uz /path/to/mount/point
-   onemount /path/to/mount/point
-   ```
-
-4. **Clear entire cache (last resort):**
-   ```bash
-   # WARNING: This will delete all cached files
-   rm -rf ~/.cache/onemount/*
-   ```
+3. **Protect pending changes.** If the disk is full, free space outside the OneMount cache. A cache reset can erase the only local copy of a pending edit.
 
 ### Cache Cleanup Not Running
 
-**Symptoms:**
-- Old files not being removed from cache
-- Cache size continues to grow
-- Expired files still present
+Check the top-level YAML settings in `~/.config/onemount/config.yml` and allow a cleanup interval to elapse while the mount is running.
 
-**Causes:**
-- Cache cleanup interval too long (default: 24 hours)
-- Cleanup disabled (expirationDays <= 0)
-- OneMount not running long enough for cleanup to trigger
+```yaml
+cacheExpiration: 30
+cacheCleanupInterval: 24
+```
 
-**Solutions:**
-1. **Check cleanup configuration:**
-   ```yaml
-   # ~/.config/onemount/config.yml
-   cache:
-     expirationDays: 30  # Must be > 0
-     cleanupIntervalHours: 24  # Adjust as needed
-   ```
-
-2. **Verify cleanup is enabled:**
-   ```bash
-   # Check logs for cleanup activity
-   journalctl --user -u onemount@* | grep -i "cache cleanup"
-   ```
-
-3. **Force immediate cleanup:**
-   ```bash
-   # Unmount and remount to trigger cleanup
-   fusermount3 -uz /path/to/mount/point
-   onemount /path/to/mount/point
-   ```
-
-4. **Configure more frequent cleanup:**
-   ```yaml
-   # ~/.config/onemount/config.yml
-   cache:
-     cleanupIntervalHours: 6  # Run every 6 hours
-   ```
+Look for cleanup activity with `journalctl --user -u 'onemount@*' --since today`. Preserve unresolved edits before changing retention.
 
 ## Upload and Download Issues
 
@@ -812,7 +704,7 @@ curl -I https://graph.microsoft.com/v1.0/subscriptions/socketIo
 2. **Monitor upload progress:**
    ```bash
    # Enable debug logging to see upload details
-   ONEMOUNT_DEBUG=1 onemount /path/to/mount/point
+   onemount --log debug /path/to/mount/point
    ```
 
 3. **Verify network stability:**
@@ -821,20 +713,7 @@ curl -I https://graph.microsoft.com/v1.0/subscriptions/socketIo
    ping -c 100 graph.microsoft.com
    ```
 
-4. **Retry failed upload:**
-   ```bash
-   # Unmount and remount to retry uploads
-   fusermount3 -uz /path/to/mount/point
-   onemount /path/to/mount/point
-   ```
-
-5. **Check upload retry configuration:**
-   ```yaml
-   # ~/.config/onemount/config.yml
-   upload:
-     maxRetries: 5  # Increase if needed
-     retryDelaySeconds: 2
-   ```
+4. **Verify the remote copy.** An interrupted transfer may resume or fail permanently. Preserve your working copy outside the mount and compare an independent download before retrying. See [transfer recovery](../developer/error-recovery-for-transfers.md).
 
 ### Upload Max Retries Exceeded
 
@@ -859,20 +738,7 @@ curl -I https://graph.microsoft.com/v1.0/subscriptions/socketIo
    - Check if file can be uploaded via OneDrive web interface
    - Ensure account has write permissions
 
-3. **Clear upload queue:**
-   ```bash
-   # Remove file and re-add to reset upload state
-   mv /path/to/mount/point/file.txt /tmp/file.txt
-   # Wait a moment
-   mv /tmp/file.txt /path/to/mount/point/file.txt
-   ```
-
-4. **Increase retry limit:**
-   ```yaml
-   # ~/.config/onemount/config.yml
-   upload:
-     maxRetries: 10  # Increase for unreliable networks
-   ```
+3. **Recover the edited version.** Save a copy outside the mount. Keep the original in place and verify that the copy contains your changes. After restoring connectivity, upload the verified copy under a distinct name and download it independently to confirm. The upload manager can drop a failed session from tracking, so an empty queue is inconclusive.
 
 ### Download Manager Memory Usage
 
@@ -890,8 +756,8 @@ curl -I https://graph.microsoft.com/v1.0/subscriptions/socketIo
 1. **Limit concurrent downloads:**
    ```yaml
    # ~/.config/onemount/config.yml
-   download:
-     workerPoolSize: 2  # Reduce from default 3
+   hydration:
+     workers: 2
      queueSize: 100     # Reduce from default 500
    ```
 
@@ -905,11 +771,7 @@ curl -I https://graph.microsoft.com/v1.0/subscriptions/socketIo
    - Avoid opening multiple large files simultaneously
    - Wait for one download to complete before starting another
 
-4. **Restart OneMount if memory usage is excessive:**
-   ```bash
-   fusermount3 -uz /path/to/mount/point
-   onemount /path/to/mount/point
-   ```
+4. **Record the affected process.** Inspect the system journal for out-of-memory events and the mount service log for exits. An editor helper and the mount can fail independently. Preserve open changes before restarting either process.
 
 ## Offline Mode Issues
 
@@ -963,13 +825,7 @@ curl -I https://graph.microsoft.com/v1.0/subscriptions/socketIo
 - Connectivity check disabled
 
 **Solutions:**
-1. **Enable connectivity checks:**
-   ```yaml
-   # ~/.config/onemount/config.yml
-   offline:
-     connectivityCheckInterval: 15  # seconds
-     connectivityTimeout: 10        # seconds
-   ```
+1. **Check the service log for failed network requests.** The configuration does not expose a connectivity check interval.
 
 2. **Test offline detection:**
    ```bash
@@ -1003,12 +859,7 @@ curl -I https://graph.microsoft.com/v1.0/subscriptions/socketIo
    onemount --stats /path/to/mount/point | grep -A 10 "Offline"
    ```
 
-2. **Force sync after coming online:**
-   ```bash
-   # Unmount and remount to trigger sync
-   fusermount3 -uz /path/to/mount/point
-   onemount /path/to/mount/point
-   ```
+2. **Verify the cloud version independently.** After reconnecting, check the service log for failed uploads. Save edits outside the mount before attempting recovery.
 
 3. **Check for conflicts:**
    ```bash
@@ -1022,42 +873,9 @@ curl -I https://graph.microsoft.com/v1.0/subscriptions/socketIo
    journalctl --user -u onemount@* | grep -i "sync.*error"
    ```
 
-### Offline Change Queue Limit Reached
+### Pending Offline Changes
 
-**Symptoms:**
-- "Maximum pending changes limit reached" errors
-- Cannot make more changes while offline
-- Some offline changes not tracked
-
-**Causes:**
-- Too many changes made while offline
-- Queue limit too low (default: 1000)
-- Changes not being processed
-
-**Solutions:**
-1. **Check queue status:**
-   ```bash
-   # View current queue size
-   onemount --stats /path/to/mount/point | grep -i "pending changes"
-   ```
-
-2. **Increase queue limit:**
-   ```yaml
-   # ~/.config/onemount/config.yml
-   offline:
-     maxPendingChanges: 5000  # Increase from default 1000
-   ```
-
-3. **Process changes immediately when online:**
-   ```bash
-   # Ensure network is available and trigger sync
-   fusermount3 -uz /path/to/mount/point
-   onemount /path/to/mount/point
-   ```
-
-4. **Prioritize important changes:**
-   - Sync smaller batches of changes
-   - Avoid making thousands of changes while offline
+Pause bulk writes and keep copies of important edits outside the mount. Check free space, account status and the upload log. Verify the newest version of each affected document independently after reconnecting.
 
 ## Debugging and Logging
 
@@ -1065,7 +883,7 @@ curl -I https://graph.microsoft.com/v1.0/subscriptions/socketIo
 
 ```bash
 # Enable detailed debug output
-ONEMOUNT_DEBUG=1 onemount /path/to/mount/point
+onemount --log debug /path/to/mount/point
 
 # Or set environment variable permanently
 echo 'export ONEMOUNT_DEBUG=1' >> ~/.bashrc
@@ -1135,7 +953,7 @@ ls -la ~/.cache/onemount/content/
 journalctl --user -u onemount@* -f
 
 # Monitor D-Bus signals
-dbus-monitor --session "interface='com.github.jstaf.onedriver.FileStatus'"
+dbus-monitor --session "interface='org.onemount.FileStatus'"
 
 # Watch network activity
 sudo tcpdump -i any host graph.microsoft.com
@@ -1205,22 +1023,10 @@ When reporting issues, please include:
 
 ### Emergency Recovery
 
-If OneMount is completely broken and you need to recover:
+1. If the editor still shows your edits, use **Save As** to write to a new file outside OneMount. Reopen that copy and check the actual edits before closing the original.
+2. If the editor has closed, copy any readable local version to a separate location. Keep the cache and configuration intact. A copy from the mount can also be stale.
+3. Download a separate copy through OneDrive and check its version history. A revision that never uploaded may exist only locally. Review editor recovery files and independent backups.
+4. Record the time, mount status, available disk space and relevant service logs. Redact personal paths, account details and credentials before sharing.
+5. If changes are still missing, stop further writes and seek recovery help. Do not remove or move the mounted file to refresh it. Online deletion can propagate to OneDrive. The wipe-cache option removes the entire configured cache directory, including potential recovery data.
 
-```bash
-# Force unmount all OneMount filesystems
-sudo umount -f /path/to/mount/point
-fusermount3 -uz /path/to/mount/point
-
-# Kill any stuck OneMount processes
-pkill -f onemount
-
-# Clear all cached data (last resort)
-rm -rf ~/.config/onemount/
-rm -rf ~/.cache/onemount/
-
-# Reinstall OneMount
-# Follow installation guide for your distribution
-```
-
-**Warning**: Clearing cached data will require re-downloading all files and re-authentication.
+After preserving the versions, reconnect and compare them before choosing which one to publish. A successful close or an empty upload queue alone cannot verify remote contents.

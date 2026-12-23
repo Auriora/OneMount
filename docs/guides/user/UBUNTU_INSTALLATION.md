@@ -14,9 +14,9 @@ OneMount is optimized for Ubuntu 24.04 LTS and Linux Mint 22, providing the best
 
 ## Installation Methods
 
-### Method 1: Download Pre-built Package (Recommended)
+### Method 1: Use a pre-built package when available
 
-1. **Download the latest .deb package** from the [GitHub Releases](https://github.com/auriora/onemount/releases) page
+1. Check [GitHub Releases](https://github.com/auriora/onemount/releases) for a compatible Debian package. If none is available, use the source build below.
 2. **Install the package:**
    ```bash
    sudo apt update
@@ -170,21 +170,18 @@ sudo make uninstall-system
 ## Advanced Configuration
 
 ### Systemd Service (Optional)
-To run OneMount as a system service:
+For the installed [user service template](../../../deployments/systemd/onemount@.service), select an existing mount directory that is not already mounted.
 
 ```bash
-# Enable for current user
-systemctl --user enable onemount
-systemctl --user start onemount
-
-# Check status
-systemctl --user status onemount
+unit=$(systemd-escape --template=onemount@.service --path "$HOME/OneDrive")
+systemctl --user enable --now "$unit"
+systemctl --user status "$unit"
 ```
 
 ### Custom Mount Options
 ```bash
 # Mount with custom options
-onemount ~/OneDrive --cache-size 1GB --sync-interval 30s
+onemount --cache-expiration 30 --delta-interval 300 ~/OneDrive
 ```
 
-For more advanced configuration options, see the [Configuration Guide](CONFIGURATION.md).
+For more advanced configuration options, see the [Configuration Guide](../../../README.md#configuration).

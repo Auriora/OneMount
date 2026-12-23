@@ -165,8 +165,8 @@ Valid transitions documented in `docs/2-architecture/software-design-specificati
 
 ## References
 
-- [Requirement 21: Metadata State Model Verification](../../1-requirements/software-requirements-specification.md#requirement-21)
-- [State Machine Diagram](../resources/state-machine-diagram.puml)
+- [Current specific requirements](../../1-requirements/srs/3-specific-requirements.md)
+- [State model reference](../../guides/developer/state-model-reference.md)
 - [Metadata Store Implementation](../../../internal/metadata/)
 - [State Controller Implementation](../../../internal/fs/filesystem_types.go)
 

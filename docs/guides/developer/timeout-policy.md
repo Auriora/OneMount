@@ -217,5 +217,5 @@ If shutdown hangs or takes too long:
 ## Related Documentation
 
 - [Concurrency Guidelines](concurrency-guidelines.md) - Guidelines for goroutine management
-- [Error Handling](../../2-architecture/software-design-specification.md#error-handling) - Error handling patterns
-- [Configuration](../../guides/user/configuration.md) - Configuration file format (future)
+- [Error Handling](../../2-architecture/software-design-specification.md#64-error-handling) - Error handling patterns
+- [Configuration](../../../README.md#configuration) - Configuration settings

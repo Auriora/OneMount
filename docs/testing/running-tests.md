@@ -1,7 +1,7 @@
 # Running Tests in OneMount
 
-**Last Updated**: January 23, 2026  
-**Status**: Complete
+**Last Updated** 2026-12-23
+**Scope** Test selection and fixture examples
 
 This guide provides comprehensive instructions for running tests in the OneMount project. All tests must be run in Docker containers to ensure proper isolation, reproducibility, and access to required dependencies like FUSE.
 
@@ -31,22 +31,9 @@ This guide provides comprehensive instructions for running tests in the OneMount
    ./scripts/setup-auth-reference.sh
    ```
 
-### Run All Tests
+### Select a test
 
-```bash
-# Unit tests only (fast, no auth required)
-docker compose -f docker/compose/docker-compose.test.yml run --rm unit-tests
-
-# Integration tests (requires auth)
-docker compose -f docker/compose/docker-compose.test.yml \
-  -f docker/compose/docker-compose.auth.yml run --rm integration-tests
-
-# All tests with coverage
-docker compose -f docker/compose/docker-compose.test.yml \
-  -f docker/compose/docker-compose.auth.yml run --rm test-runner all
-```
-
----
+Use the [Docker commands and timeout wrapper](../4-testing/README.md#test-execution). Before using the auth override confirm the [test account and source](../4-testing/TEST_SETUP.md#token-validation).
 
 ## Test Types and Naming Conventions
 
@@ -205,30 +192,7 @@ docker compose -f docker/compose/docker-compose.test.yml run --rm \
 
 ### Integration Tests
 
-Integration tests require authentication and make real API calls.
-
-**Setup authentication first**:
-```bash
-./scripts/setup-auth-reference.sh
-```
-
-**Run all integration tests**:
-```bash
-docker compose -f docker/compose/docker-compose.test.yml \
-  -f docker/compose/docker-compose.auth.yml run --rm integration-tests
-```
-
-**Run specific integration test**:
-```bash
-docker compose -f docker/compose/docker-compose.test.yml \
-  -f docker/compose/docker-compose.auth.yml run --rm \
-  test-runner go test -v -run "^TestIT_FS_FileUpload" ./internal/fs
-```
-
-**Run integration tests with timeout protection** (recommended for potentially hanging tests):
-```bash
-./scripts/timeout-test-wrapper.sh "TestIT_FS_ETag" 60
-```
+Use the [timeout wrapper](../4-testing/README.md#test-execution) with an existing test selector. Real-account tests require the Compose auth override.
 
 ### Property-Based Tests
 
@@ -254,49 +218,7 @@ docker compose -f docker/compose/docker-compose.test.yml run --rm \
 
 ### System Tests
 
-System tests require full FUSE mounting and authentication.
-
-**Run all system tests**:
-```bash
-docker compose -f docker/compose/docker-compose.test.yml \
-  -f docker/compose/docker-compose.auth.yml run --rm system-tests
-```
-
-**Run specific system test**:
-```bash
-docker compose -f docker/compose/docker-compose.test.yml \
-  -f docker/compose/docker-compose.auth.yml run --rm \
-  test-runner go test -v -run "^TestSystemST_" ./tests/system
-```
-
-### All Tests with Coverage
-
-**Run all tests and generate coverage report**:
-```bash
-docker compose -f docker/compose/docker-compose.test.yml \
-  -f docker/compose/docker-compose.auth.yml run --rm test-runner coverage
-```
-
-**View coverage in browser**:
-```bash
-go tool cover -html=coverage/coverage.out
-```
-
-### Interactive Debugging
-
-**Open interactive shell in test container**:
-```bash
-docker compose -f docker/compose/docker-compose.test.yml \
-  -f docker/compose/docker-compose.auth.yml run --rm shell
-```
-
-**Run tests interactively**:
-```bash
-# Inside the shell
-go test -v -run TestUT_FS_CacheHit ./internal/fs
-```
-
----
+The wrapper targets `internal/fs`. Confirm that your selected test is in that package. System tests outside it need wrapper support before execution under this protocol. Record the test name and result. A successful command with no matching tests is inconclusive.
 
 ## Test Requirements
 
@@ -403,10 +325,7 @@ func TestSystemST_MyFeature(t *testing.T) {
 ./scripts/setup-auth-reference.sh
 ```
 
-Verify tokens exist:
-```bash
-ls -la test-artifacts/.auth_tokens.json
-```
+Verify the [generated override](../4-testing/TEST_SETUP.md#token-validation) points to a dedicated test account.
 
 #### Issue: "FUSE device not available"
 
@@ -430,10 +349,7 @@ docker compose -f docker/compose/docker-compose.test.yml run --rm unit-tests
 
 **Cause**: Container doesn't have FUSE capabilities
 
-**Solution**: Ensure using correct Docker compose file:
-```bash
-docker compose -f docker/compose/docker-compose.test.yml run --rm integration-tests
-```
+Use the [Docker test setup](../4-testing/TEST_SETUP.md) and check FUSE permissions before retrying with the timeout wrapper.
 
 #### Issue: Tests are very slow
 
@@ -457,12 +373,7 @@ mockClient.AddMockResponse("/me/drive/items/id/content", content, 200, nil)
 
 ### Debug Logging
 
-**Enable verbose test output**:
-```bash
-docker compose -f docker/compose/docker-compose.test.yml run --rm \
-  -e ONEMOUNT_LOG_TO_FILE=false \
-  test-runner go test -v -run TestPattern ./internal/fs
-```
+For integration and system tests inspect the wrapper log at `test-artifacts/debug/timeout-test.log`. Redact private data before sharing.
 
 **Check test logs**:
 ```bash
@@ -619,11 +530,9 @@ func TestProperty_Cache_AlwaysReturnsConsistentData(t *testing.T) {
 docker compose -f docker/compose/docker-compose.test.yml run --rm \
   test-runner go test -v -run "^TestUT_Cache_Hit" ./internal/fs
 
-# Integration test
-docker compose -f docker/compose/docker-compose.test.yml \
-  -f docker/compose/docker-compose.auth.yml run --rm \
-  test-runner go test -v -run "^TestIT_Cache_RealOneDrive" ./internal/fs
 ```
+
+For integration tests use the [filesystem wrapper](../4-testing/README.md#test-execution).
 
 ### Step 5: Verify Test Passes
 
@@ -639,45 +548,7 @@ Ensure your test:
 
 ## CI/CD Integration
 
-### GitHub Actions
-
-The project uses separate workflows for different test types:
-
-**CI Workflow** (`.github/workflows/ci.yml`):
-- Runs on every push
-- Executes unit tests only (fast feedback)
-- No authentication required
-
-**Integration Test Workflow** (`.github/workflows/integration-tests.yml`):
-- Runs on pull requests
-- Executes integration tests
-- Requires authentication secrets
-
-**System Test Workflow** (`.github/workflows/system-tests.yml`):
-- Runs on release tags
-- Executes full system tests
-- Requires authentication and FUSE
-
-### Running Tests Locally Like CI
-
-**Simulate CI unit test run**:
-```bash
-docker compose -f docker/compose/docker-compose.test.yml run --rm unit-tests
-```
-
-**Simulate CI integration test run**:
-```bash
-docker compose -f docker/compose/docker-compose.test.yml \
-  -f docker/compose/docker-compose.auth.yml run --rm integration-tests
-```
-
-**Simulate CI coverage run**:
-```bash
-docker compose -f docker/compose/docker-compose.test.yml \
-  -f docker/compose/docker-compose.auth.yml run --rm test-runner coverage
-```
-
----
+Refer to [the checked-in workflows](../../.github/workflows/) for active CI jobs. Reproduce relevant checks through the [Docker test workflow](../4-testing/README.md#test-execution).
 
 ## Best Practices
 
@@ -748,8 +619,8 @@ if got != want {
 
 - [Test Fixtures Guide](test-fixtures.md) - Detailed fixture usage
 - [Test Audit Report](test-audit-report.md) - Test suite analysis
-- [Docker Test Environment](docker-test-environment.md) - Docker setup details
-- [Testing Conventions](.kiro/steering/testing-conventions.md) - Testing standards
+- [Docker Test Environment](../4-testing/docker/docker-test-environment.md) - Docker setup details
+- [Testing Conventions](../../.kiro/steering/testing-conventions.md) - Testing standards
 - [Development Guidelines](../guides/developer/DEVELOPMENT.md) - Development workflow
 
 ---
@@ -763,19 +634,7 @@ if got != want {
 | Property | `TestProperty` | Varies | Varies | Medium | Universal properties |
 | System | `TestSystemST_` | Yes | Yes | Slow | End-to-end workflows |
 
-**Key Commands**:
-```bash
-# Unit tests (fast, no auth)
-docker compose -f docker/compose/docker-compose.test.yml run --rm unit-tests
-
-# Integration tests (requires auth)
-docker compose -f docker/compose/docker-compose.test.yml \
-  -f docker/compose/docker-compose.auth.yml run --rm integration-tests
-
-# All tests with coverage
-docker compose -f docker/compose/docker-compose.test.yml \
-  -f docker/compose/docker-compose.auth.yml run --rm test-runner all
-```
+See [Docker test commands and scope](../4-testing/README.md#test-execution).
 
 **Remember**:
 - ✅ Always use Docker containers

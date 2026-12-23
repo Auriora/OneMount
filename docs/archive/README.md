@@ -2,6 +2,8 @@
 
 This directory contains historical documentation that is no longer actively maintained but preserved for reference.
 
+See the [Git recovery index](deleted-documents.md) for retired files, exact commits and retained references.
+
 ## Purpose
 
 Documents are moved here when they:

@@ -1,5 +1,7 @@
 # Re-Verification Checklist with Real OneDrive
 
+> **Planning update** — B021 and B023 own revalidation. The former Kiro monolith is archived. Follow current Docker and timeout rules instead of running the historical examples. See the [backlog](../backlog/README.md), [source ledger](../backlog/sources.md) and [roadmap](../roadmap/README.md).
+
 **Status**: Ready to Execute  
 **Authentication**: ✅ Working with saved credentials  
 **Last Updated**: 2025-11-12

@@ -172,4 +172,4 @@ If you have old webhook configuration, it will be ignored. Update your configura
 2. Use shorter `fallbackIntervalSeconds` (300-900 seconds)
 3. Contact IT about WebSocket access to `*.graph.microsoft.com`
 
-For comprehensive troubleshooting, see the [Troubleshooting Guide](../user/troubleshooting-guide.md).
+For comprehensive troubleshooting, see the [Troubleshooting Guide](user/troubleshooting-guide.md).

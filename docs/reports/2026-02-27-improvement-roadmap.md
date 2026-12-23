@@ -1,5 +1,7 @@
 # OneMount Improvement Roadmap
 
+> **Planning update** — The eight proposals are mapped in the source ledger. The release assessment and schedule below are historical. See the [backlog](../backlog/README.md), [source ledger](../backlog/sources.md) and [roadmap](../roadmap/README.md).
+
 **Date**: February 27, 2026
 **Version**: 0.1.0 RC
 **Status**: Improvement Planning Document

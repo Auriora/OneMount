@@ -80,10 +80,8 @@ chmod +x scripts/dev.py
 ./scripts/dev build deb --docker          # Build Debian packages with Docker
 ./scripts/dev build deb --native          # Build Debian packages natively
 
-# Run tests
-./scripts/dev test coverage --threshold-line 85    # Generate coverage reports
-./scripts/dev test system --category comprehensive # Run system tests
-./scripts/dev test docker all --verbose           # Run all tests in Docker
+# Run Docker unit tests
+docker compose -f docker/compose/docker-compose.test.yml run --rm unit-tests
 
 # Code analysis
 ./scripts/dev analyze test-suite --mode resolve    # Analyze and fix test issues
@@ -113,7 +111,7 @@ The CLI tool provides:
 - **Error handling** with prerequisite checking
 - **Organized commands** in logical groups
 
-For detailed CLI documentation, see [Development CLI Guide](../scripts/README.md).
+For detailed CLI documentation, see [Development CLI Guide](../../../scripts/README.md).
 
 ## Building the Project
 
@@ -147,62 +145,7 @@ make update-imports
 
 ## Running Tests
 
-### Using the CLI Tool (Recommended)
-
-```bash
-# Run tests with coverage analysis
-./scripts/dev test coverage --threshold-line 80 --threshold-func 90
-
-# Run system tests
-./scripts/dev test system --category comprehensive --verbose
-./scripts/dev test system --category performance --timeout 20m
-
-# Run tests in Docker containers
-./scripts/dev test docker unit --verbose
-./scripts/dev test docker all --rebuild
-
-# Analyze test suite
-./scripts/dev analyze test-suite --mode analyze
-./scripts/dev analyze test-suite --mode resolve
-```
-
-### Using Make (Traditional)
-
-```bash
-# Setup test environment (first time only)
-make test-init
-
-# Run all tests
-make test
-
-# Run specific tests
-go test ./internal/fs/...
-go test ./cmd/...
-go test ./internal/ui/...
-
-# Run system tests
-make system-test-real
-make system-test-all
-```
-
-### JetBrains GoLand Run Configurations
-
-The project includes predefined run configurations for JetBrains GoLand that replicate the functionality of the `make test` command. These configurations are stored in the `.run/` directory.
-
-Available run configurations:
-- **UI Tests** - Runs tests in the internal/ui package, excluding offline tests
-- **Command Tests** - Runs tests in the cmd package
-- **Graph Tests with Race Detection** - Runs tests in the internal/fs/graph package with race detection
-- **FS Tests with Race Detection** - Runs tests in the internal/fs package with race detection
-- **Offline Tests** - Builds the offline test binary and provides instructions for running it
-- **All Tests Except Offline** - Runs all the above tests except for Offline Tests
-
-To use these configurations:
-1. Open the project in GoLand
-2. Go to the Run/Debug Configurations dropdown in the toolbar
-3. Select the desired configuration and click the Run button
-
-Note: Offline tests require sudo privileges to simulate network disconnection.
+Use the [Docker testing workflow](../../4-testing/README.md#test-execution) from the repository root. Integration and system tests require the timeout wrapper. Configure IDE run configurations to invoke this same workflow, including the Compose authentication override for tests that access OneDrive. Use an isolated test account.
 
 ## Executing Scripts
 
@@ -241,10 +184,10 @@ The project uses several key libraries:
 
 The OneMount project follows a set of comprehensive coding standards and best practices. For detailed guidelines, refer to the documents in the `docs/guides` directory:
 
-- [Coding Standards](guides/coding-standards.md) - Main entry point for all coding standards
-- [Go Coding Standards](guides/coding-standards.md#go-standards) - Comprehensive guide for Go code
-- [Go Logging Best Practices](guides/logging-guidelines.md) - Guidelines for structured logging
-- [Test Best Practices](guides/testing/test-guidelines.md) - Best practices for writing tests
+- [Coding Standards](coding-standards.md) - Main entry point for all coding standards
+- [Go Coding Standards](coding-standards.md) - Comprehensive guide for Go code
+- [Go Logging Best Practices](logging-guidelines.md) - Guidelines for structured logging
+- [Test Best Practices](../../4-testing/guides/test-guidelines.md) - Best practices for writing tests
 
 Here's a summary of key best practices:
 

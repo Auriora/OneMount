@@ -247,4 +247,4 @@ Potential improvements for E2E tests:
 - [Test Setup Guide](../TEST_SETUP.md)
 - [Docker Test Environment](docker-test-environment.md)
 - [System Tests Guide](system-tests-guide.md)
-- [Verification Tracking](../verification-tracking.md)
+- [Verification Tracking](../../reports/verification-tracking.md)

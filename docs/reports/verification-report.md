@@ -1,5 +1,7 @@
 # OneMount System Verification Report
 
+> **Planning update** — The release verdict below predates the save integrity review. See R001–R004 for the proposed qualification gates. See the [backlog](../backlog/README.md), [source ledger](../backlog/sources.md) and [roadmap](../roadmap/README.md).
+
 **Report Date**: 2025-01-21  
 **Project**: OneMount - OneDrive Filesystem Client for Linux  
 **Version**: v1.0.0-rc1  

@@ -70,7 +70,7 @@ For detailed documentation, see [Security Testing Guide](frameworks/security-tes
 
 The OneMount test framework is built around a core `TestFramework` class that provides centralized test configuration and execution. This core framework is extended by specialized frameworks for different types of testing:
 
-![Test Framework Architecture](../resources/test-framework-architecture.png)
+[Test architecture design](../../2-architecture/test-architecture-design.md)
 
 The architecture is designed to be modular and extensible, allowing for easy addition of new test types and components.
 
@@ -217,7 +217,7 @@ If you encounter issues while using the test framework, check the [Troubleshooti
 
 ## Related Resources
 
-- [Test Architecture Design](../../2-architecture-and-design/test-architecture-design.md)
+- [Test Architecture Design](../../2-architecture/test-architecture-design.md)
 - [Test Guidelines](test-guidelines.md)
 - [Test Sandbox Guidelines](components/test-sandbox-guide.md)
 - [Unit Testing Guide](frameworks/unit-testing-guide.md)

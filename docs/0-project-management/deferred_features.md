@@ -1,5 +1,7 @@
 # OneMount Deferred Features
 
+> **Planning update** — B025–B042 and the GitHub crosswalk supersede the release targets below. See the [backlog](../backlog/README.md), [source ledger](../backlog/sources.md) and [roadmap](../roadmap/README.md).
+
 This document lists features and improvements that should be deferred to post-initial release. These items are tracked in the project's issue system but are not considered essential for the first stable release.
 
 ## Architecture Improvements

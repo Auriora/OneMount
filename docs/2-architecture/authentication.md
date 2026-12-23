@@ -73,35 +73,15 @@ Tokens are stored using account identity (email hash) rather than mount point lo
 {cacheDir}/accounts/{account-hash}/auth_tokens.json
 ```
 
-Where:
-- `cacheDir`: XDG cache directory (typically `~/.cache/onemount`)
-- `account-hash`: First 16 characters of SHA256 hash of account email
-- Example: `user@example.com` → `~/.cache/onemount/accounts/a1b2c3d4e5f6g7h8/auth_tokens.json`
+The cache root normally resolves to `~/.cache/onemount`. [The path helper](../../internal/graph/oauth2_account_storage.go#L49) takes the first 16 hexadecimal characters of the SHA-256 digest of the trimmed, lowercased email address.
 
 ### Benefits
 
-1. **Mount Point Independence**: Same tokens regardless of where you mount
-2. **No Token Duplication**: One account = one token file
-3. **Reliable Docker Testing**: Tests find tokens regardless of mount point
-4. **Account Isolation**: Different accounts have separate token files
-5. **Multi-Account Support**: Multiple accounts can be mounted simultaneously
+Each account has a preferred token path independent of the mount location. Old credentials may coexist during migration. Docker test discovery has [separate limitations](../guides/developer/authentication-token-paths-v2.md#docker-test-environment).
 
 ### Implementation
 
-```go
-// GetAuthTokensPathByAccount returns token path based on account identity
-func GetAuthTokensPathByAccount(cacheDir, accountEmail string) string {
-    accountHash := hashAccount(accountEmail)
-    return filepath.Join(cacheDir, "accounts", accountHash, AuthTokensFileName)
-}
-
-// hashAccount creates a stable hash of account email
-func hashAccount(email string) string {
-    normalized := strings.ToLower(strings.TrimSpace(email))
-    hash := sha256.Sum256([]byte(normalized))
-    return hex.EncodeToString(hash[:])[:16]
-}
-```
+The [CLI authentication entry point](../../internal/graph/oauth2.go#L589) resolves the account from the mount registry before searching for credentials.
 
 ### Token Lookup with Fallback
 
@@ -111,15 +91,13 @@ The system searches multiple locations in priority order:
 2. **Instance-based location** (old): `{cacheDir}/{instance}/auth_tokens.json`
 3. **Legacy location** (oldest): `{cacheDir}/auth_tokens.json`
 
-If tokens are found in a fallback location and account email is known, automatic migration occurs.
+If the account email is known, the lookup attempts migration from a fallback location. A failure can leave the old file in use.
 
 ## Token Security
 
-### Encryption at Rest
+### Storage protection
 
-- Tokens are encrypted using AES-256 encryption
-- Encryption key derived from system-specific data
-- Implemented in `internal/graph/oauth2.go`
+[SaveAuthTokens](../../internal/graph/oauth2.go#L64) serializes the Auth structure as JSON, including the access and refresh tokens. Application-level encryption is pending under [B024](../backlog/README.md). File permissions restrict access. Separate host storage protection may also apply.
 
 ### File Permissions
 
@@ -160,8 +138,6 @@ OneMount supports mounting multiple OneDrive accounts simultaneously:
 
 - Personal OneDrive accounts
 - OneDrive for Business accounts
-- Shared drives
-- "Shared with me" items
 
 ### Account Isolation
 
@@ -172,21 +148,9 @@ Each mounted account has:
 3. **Separate delta sync loop**: Independent change tracking per account
 4. **Separate FUSE filesystem**: Each mount point has its own filesystem instance
 
-### Drive Types
+### Drive selection
 
-```go
-// Personal OneDrive
-/me/drive
-
-// OneDrive for Business
-/me/drive
-
-// Shared drives
-/drives/{drive-id}
-
-// Shared with me
-/me/drive/sharedWithMe
-```
+The mount command uses the signed-in account’s default drive. It does not expose a flag for selecting a shared drive by ID.
 
 ### Concurrent Mounts
 
@@ -198,9 +162,6 @@ onemount ~/OneDrive-Personal
 
 # Work account
 onemount ~/OneDrive-Work
-
-# Shared drive
-onemount --drive-id abc123 ~/OneDrive-Shared
 ```
 
 Each mount maintains independent state and authentication.
@@ -264,65 +225,11 @@ The launcher uses the registry to:
 
 ### Automatic Migration
 
-When tokens are found in old locations:
-
-1. **Detect old token file** at instance-based or legacy location
-2. **Extract account identity** from token file
-3. **Create account-based directory** using account hash
-4. **Copy token file** to new location
-5. **Update mount registry** with mount point and account mapping
-6. **Log migration details** for troubleshooting
-7. **Keep old tokens** as backup (not deleted immediately)
+[Account lookup](../../internal/graph/oauth2_account_storage.go#L112) checks a known account, then the instance path and the legacy cache root. Migration copies credentials to account storage when the identity is available. If copying fails, lookup can return the older path. [Authentication](../../internal/graph/oauth2.go#L589) can also discover the account after loading the old file.
 
 ### Backward Compatibility
 
-During migration period:
-
-- System reads tokens from both old and new locations
-- Fallback to old locations if new location not found
-- Warnings logged for deprecated storage locations
-- Gradual deprecation timeline (warnings → eventual removal)
-
-### Migration Code
-
-```go
-// FindAuthTokens searches for tokens with fallback and migration
-func FindAuthTokens(cacheDir, instance, accountEmail string) (string, error) {
-    // 1. Try account-based location (new)
-    if accountEmail != "" {
-        accountPath := GetAuthTokensPathByAccount(cacheDir, accountEmail)
-        if fileExists(accountPath) {
-            return accountPath, nil
-        }
-    }
-    
-    // 2. Try instance-based location (old, for migration)
-    instancePath := GetAuthTokensPath(cacheDir, instance)
-    if fileExists(instancePath) {
-        // Auto-migrate if we have account email
-        if accountEmail != "" {
-            migrateTokens(instancePath, GetAuthTokensPathByAccount(cacheDir, accountEmail))
-        }
-        return instancePath, nil
-    }
-    
-    // 3. Try legacy location (oldest)
-    legacyPath := GetAuthTokensPathFromCacheDir(cacheDir)
-    if fileExists(legacyPath) {
-        if accountEmail != "" {
-            migrateTokens(legacyPath, GetAuthTokensPathByAccount(cacheDir, accountEmail))
-        }
-        return legacyPath, nil
-    }
-    
-    // 4. Return new account-based path for creation
-    if accountEmail != "" {
-        return GetAuthTokensPathByAccount(cacheDir, accountEmail), nil
-    }
-    
-    return legacyPath, nil
-}
-```
+The current follow-up branch attempts cleanup of eligible legacy files after successful loading. See the [developer guide](../guides/developer/authentication-token-paths-v2.md) for conditions and test configuration. Never rely on old token files as a recovery mechanism.
 
 ## Security Properties
 
@@ -330,16 +237,14 @@ func FindAuthTokens(cacheDir, instance, accountEmail string) (string, error) {
 
 The authentication system is validated using property-based tests:
 
-**Property 43: Token Encryption at Rest**  
-*For any* authentication token storage operation, the system encrypts tokens using AES-256 encryption.  
-**Validates**: Requirements 2.1
+**Property 43 — Encryption at rest remains a target.** The [capability test](../../internal/graph/security_property_test.go#L81) does not establish that the production writer encrypts stored tokens.
 
 **Property 44: Token File Permissions**  
 *For any* token storage file creation, the system sets file permissions to 0600 (owner read/write only).  
 **Validates**: Requirements 2.2
 
 **Property 45: Secure Token Storage Location**  
-*For any* authentication token storage, the system stores tokens in the XDG configuration directory with restricted access.  
+*For any* authentication token storage, the system stores tokens in the configured cache directory with restricted access.
 **Validates**: Requirements 2.3
 
 **Property 46: HTTPS/TLS Communication**  
@@ -379,7 +284,7 @@ See [Security Testing Guide](../4-testing/guides/frameworks/security-testing-gui
 
 ### Documentation
 
-- [Authentication Token Paths](../guides/developer/authentication-token-paths.md)
+- [Authentication Token Paths](../guides/developer/authentication-token-paths-v2.md)
 - [Security Testing Guide](../4-testing/guides/frameworks/security-testing-guide.md)
 - [Test Setup](../4-testing/TEST_SETUP.md)
 

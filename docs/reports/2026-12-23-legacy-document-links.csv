@@ -1,0 +1,90 @@
+Source,Line at review,Missing target relative to repository root,Existing candidate for review,Disposition
+docs/2-architecture/decisions/ADR-001-structured-metadata-store.md,168,docs/1-requirements/software-requirements-specification.md,docs/1-requirements/srs/3-specific-requirements.md,docs/1-requirements/srs/3-specific-requirements.md
+docs/2-architecture/decisions/ADR-001-structured-metadata-store.md,169,docs/2-architecture/resources/state-machine-diagram.puml,,docs/guides/developer/state-model-reference.md
+docs/2-architecture/decisions/ADR-002-socketio-realtime-subscriptions.md,230,docs/1-requirements/software-requirements-specification.md,docs/1-requirements/srs/3-specific-requirements.md,docs/1-requirements/srs/3-specific-requirements.md
+docs/2-architecture/decisions/ADR-002-socketio-realtime-subscriptions.md,231,docs/1-requirements/software-requirements-specification.md,docs/1-requirements/srs/3-specific-requirements.md,docs/guides/socketio-configuration.md
+docs/2-architecture/decisions/ADR-003-metadata-request-prioritization.md,237,docs/1-requirements/software-requirements-specification.md,docs/1-requirements/srs/3-specific-requirements.md,docs/1-requirements/srs/3-specific-requirements.md
+docs/2-architecture/decisions/ADR-003-metadata-request-prioritization.md,238,internal/fs/metadata_request_manager.go,internal/fs/metadata_priority.go,internal/fs/metadata_priority.go
+docs/4-testing/TEST_SETUP.md,331,.kiro/specs/system-verification-and-fix/design.md,,.kiro/specs/archive/system-verification-and-fix/design.md
+docs/4-testing/TEST_SETUP.md,332,.kiro/specs/system-verification-and-fix/requirements.md,,.kiro/specs/archive/system-verification-and-fix/requirements.md
+docs/4-testing/TEST_SETUP.md,334,packaging/docker/test-entrypoint.sh,,docker/scripts/test-entrypoint.sh
+docs/4-testing/docker/docker-test-environment.md,564,docs/test-artifacts/TEST_SETUP.md,docs/4-testing/TEST_SETUP.md,docs/4-testing/TEST_SETUP.md
+docs/4-testing/docker/docker-test-environment.md,565,docs/docker/compose/docker-compose.test.yml,docker/compose/docker-compose.test.yml,docker/compose/docker-compose.test.yml
+docs/4-testing/docker/docker-test-environment.md,566,docs/docker/compose/docker-compose.build.yml,docker/compose/docker-compose.build.yml,docker/compose/docker-compose.build.yml
+docs/4-testing/docker/docker-test-environment.md,567,docs/packaging/docker/Dockerfile,,Removed unavailable link
+docs/4-testing/docker/docker-test-environment.md,568,docs/packaging/docker/Dockerfile.test-runner,,docker/images/test-runner/Dockerfile
+docs/4-testing/docker/docker-test-environment.md,569,docs/packaging/docker/test-entrypoint.sh,,docker/scripts/test-entrypoint.sh
+docs/4-testing/docker/docker-test-environment.md,570,docs/.kiro/specs/system-verification-and-fix/design.md,,.kiro/specs/archive/system-verification-and-fix/design.md
+docs/4-testing/docker/end-to-end-tests.md,250,docs/4-testing/verification-tracking.md,docs/reports/verification-tracking.md,docs/reports/verification-tracking.md
+docs/4-testing/guides/frameworks/junie-prompts-for-test-suite-improvement.md,3,docs/4-testing/test-suit-improvement-plan.md,,Removed unavailable link
+docs/4-testing/guides/getting-started.md,73,docs/4-testing/resources/test-framework-architecture.png,,docs/2-architecture/test-architecture-design.md
+docs/4-testing/guides/getting-started.md,220,docs/2-architecture-and-design/test-architecture-design.md,docs/2-architecture/test-architecture-design.md,docs/2-architecture/test-architecture-design.md
+docs/4-testing/guides/test-guidelines.md,765,docs/test_id_registry_README.md,,Removed unavailable link
+docs/4-testing/guides/testing-framework-overview.md,47,docs/4-testing/testing-troubleshooting.md,docs/4-testing/guides/testing-troubleshooting.md,docs/4-testing/TEST_SETUP.md
+docs/4-testing/training/01-getting-started.md,167,docs/guides/testing/test-guidelines.md,docs/4-testing/guides/test-guidelines.md,docs/4-testing/guides/test-guidelines.md
+docs/4-testing/training/04-exercises/README.md,7,docs/4-testing/training/04-exercises/01-unit-testing-exercises.md,,Removed unavailable link
+docs/4-testing/training/04-exercises/README.md,8,docs/4-testing/training/04-exercises/02-integration-testing-exercises.md,,Removed unavailable link
+docs/4-testing/training/04-exercises/README.md,9,docs/4-testing/training/04-exercises/03-system-testing-exercises.md,,Removed unavailable link
+docs/4-testing/training/04-exercises/README.md,10,docs/4-testing/training/04-exercises/04-performance-testing-exercises.md,,Removed unavailable link
+docs/4-testing/training/04-exercises/README.md,11,docs/4-testing/training/04-exercises/05-security-testing-exercises.md,,Removed unavailable link
+docs/4-testing/training/05-advanced-topics/README.md,7,docs/4-testing/training/05-advanced-topics/01-advanced-mocking.md,,Removed unavailable link
+docs/4-testing/training/05-advanced-topics/README.md,8,docs/4-testing/training/05-advanced-topics/02-performance-optimization.md,,Removed unavailable link
+docs/4-testing/training/05-advanced-topics/README.md,9,docs/4-testing/training/05-advanced-topics/03-coverage-analysis.md,,Removed unavailable link
+docs/4-testing/training/05-advanced-topics/README.md,10,docs/4-testing/training/05-advanced-topics/04-continuous-integration.md,,Removed unavailable link
+docs/4-testing/training/05-advanced-topics/README.md,11,docs/4-testing/training/05-advanced-topics/05-custom-reporters.md,,Removed unavailable link
+docs/4-testing/training/05-advanced-topics/README.md,12,docs/4-testing/training/05-advanced-topics/06-test-data-management.md,,Removed unavailable link
+docs/4-testing/training/05-advanced-topics/README.md,13,docs/4-testing/training/05-advanced-topics/07-chaos-testing.md,,Removed unavailable link
+docs/4-testing/training/05-advanced-topics/README.md,14,docs/4-testing/training/05-advanced-topics/08-property-based-testing.md,,Removed unavailable link
+docs/4-testing/training/README.md,23,docs/guides/testing/test-guidelines.md,docs/4-testing/guides/test-guidelines.md,docs/4-testing/guides/test-guidelines.md
+docs/4-testing/training/README.md,24,docs/2-architecture-and-design/test-architecture-design.md,docs/2-architecture/test-architecture-design.md,docs/2-architecture/test-architecture-design.md
+docs/4-testing/training/README.md,25,docs/0-project-management/Testing Improvement plan/test-design-implementation-plan.md,,Removed unavailable link
+docs/guides/ai-agent/AGENT-GUIDE-Coding-Standards.md,102,docs/2-architecture/ARCH-002-Observability.md,,docs/guides/developer/logging-guidelines.md
+docs/guides/ai-agent/AGENT-GUIDE-Operational-Best-Practices.md,77,docs/3-implementation/IMPL-Code-Structure.md,,docs/guides/developer/project-structure-guidelines.md
+docs/guides/ai-agent/AGENT-GUIDE-Operational-Best-Practices.md,78,docs/3-implementation/IMPL-Migration-Implementation-Summary.md,,Removed unavailable link
+docs/guides/developer/DEVELOPMENT.md,116,docs/guides/scripts/README.md,scripts/README.md,scripts/README.md
+docs/guides/developer/DEVELOPMENT.md,244,docs/guides/developer/guides/coding-standards.md,docs/guides/developer/coding-standards.md,docs/guides/developer/coding-standards.md
+docs/guides/developer/DEVELOPMENT.md,245,docs/guides/developer/guides/coding-standards.md,docs/guides/developer/coding-standards.md,docs/guides/developer/coding-standards.md
+docs/guides/developer/DEVELOPMENT.md,246,docs/guides/developer/guides/logging-guidelines.md,docs/guides/developer/logging-guidelines.md,docs/guides/developer/logging-guidelines.md
+docs/guides/developer/DEVELOPMENT.md,247,docs/guides/developer/guides/testing/test-guidelines.md,docs/4-testing/guides/test-guidelines.md,docs/4-testing/guides/test-guidelines.md
+docs/guides/developer/coding-standards.md,38,docs/guides/developer/go_logging_best_practices.md,docs/guides/developer/logging-guidelines.md,docs/guides/developer/logging-guidelines.md
+docs/guides/developer/coding-standards.md,39,docs/guides/developer/test_best_practices.md,docs/4-testing/guides/test-guidelines.md,docs/4-testing/guides/test-guidelines.md
+docs/guides/developer/coding-standards.md,217,docs/guides/developer/test_best_practices.md,docs/4-testing/guides/test-guidelines.md,docs/4-testing/guides/test-guidelines.md
+docs/guides/developer/coding-standards.md,227,docs/guides/developer/go_logging_best_practices.md,docs/guides/developer/logging-guidelines.md,docs/guides/developer/logging-guidelines.md
+docs/guides/developer/debugging.md,5,docs/scripts/README.md,scripts/README.md,scripts/README.md
+docs/guides/developer/debugging.md,5,docs/guides/docker-development-workflow.md,docs/guides/developer/docker-development-workflow.md,docs/guides/developer/docker-development-workflow.md
+docs/guides/developer/debugging.md,5,docs/guides/2-architecture-and-design/test-architecture-design.md,docs/2-architecture/test-architecture-design.md,docs/2-architecture/test-architecture-design.md
+docs/guides/developer/debugging.md,5,docs/guides/developer/troubleshooting-guide.md,docs/guides/user/troubleshooting-guide.md,docs/guides/user/troubleshooting-guide.md
+docs/guides/developer/design-guidelines.md,9,docs/guides/2-architecture-and-design/resources/core-engine-class-diagram.puml,docs/2-architecture/resources/core-engine-class-diagram.puml,docs/2-architecture/resources/core-engine-class-diagram.puml
+docs/guides/developer/design-guidelines.md,10,docs/guides/2-architecture-and-design/resources/graph-api-class-diagram.puml,docs/2-architecture/resources/graph-api-class-diagram.puml,docs/2-architecture/resources/graph-api-class-diagram.puml
+docs/guides/developer/design-guidelines.md,11,docs/guides/2-architecture-and-design/resources/ui-class-diagram.puml,docs/2-architecture/resources/ui-class-diagram.puml,docs/2-architecture/resources/ui-class-diagram.puml
+docs/guides/developer/design-guidelines.md,17,docs/guides/2-architecture-and-design/resources/auth-sequence-diagram.puml,docs/2-architecture/resources/auth-sequence-diagram.puml,docs/2-architecture/resources/auth-sequence-diagram.puml
+docs/guides/developer/design-guidelines.md,18,docs/guides/2-architecture-and-design/resources/file-access-sequence-diagram.puml,docs/2-architecture/resources/file-access-sequence-diagram.puml,docs/2-architecture/resources/file-access-sequence-diagram.puml
+docs/guides/developer/design-guidelines.md,19,docs/guides/2-architecture-and-design/resources/file-modification-sequence-diagram.puml,docs/2-architecture/resources/file-modification-sequence-diagram.puml,docs/2-architecture/resources/file-modification-sequence-diagram.puml
+docs/guides/developer/design-guidelines.md,20,docs/guides/2-architecture-and-design/resources/delta-sync-sequence-diagram.puml,docs/2-architecture/resources/delta-sync-sequence-diagram.puml,docs/2-architecture/resources/delta-sync-sequence-diagram.puml
+docs/guides/developer/design-guidelines.md,24,docs/guides/3-implementation/design-to-code-mapping.md,docs/3-implementation/design-to-code-mapping.md,docs/3-implementation/design-to-code-mapping.md
+docs/guides/developer/design-guidelines.md,48,docs/guides/2-architecture-and-design/software-architecture-specification.md,docs/2-architecture/software-architecture-specification.md,docs/2-architecture/software-architecture-specification.md
+docs/guides/developer/error_handling_examples.md,214,docs/guides/docs/guides/error-handling-guidelines.md,docs/guides/developer/error-handling-guidelines.md,docs/guides/developer/error-handling-guidelines.md
+docs/guides/developer/github-runners.md,230,docs/guides/developer/.github/workflows,,.github/workflows
+docs/guides/developer/project-structure-guidelines.md,134,docs/guides/developer/testing/test-guidelines.md,docs/4-testing/guides/test-guidelines.md,docs/4-testing/guides/test-guidelines.md
+docs/guides/developer/timeout-policy.md,221,docs/guides/user/configuration.md,,README.md#configuration
+docs/guides/socketio-configuration.md,175,docs/user/troubleshooting-guide.md,docs/guides/user/troubleshooting-guide.md,docs/guides/user/troubleshooting-guide.md
+docs/guides/troubleshooting/xattr-issues.md,412,docs/guides/user/file-manager-integration.md,,internal/nemo/README.nemo-extension.md
+docs/guides/troubleshooting/xattr-issues.md,413,docs/guides/user/configuration.md,,README.md#configuration
+docs/guides/troubleshooting/xattr-issues.md,414,docs/guides/troubleshooting/troubleshooting.md,docs/guides/user/troubleshooting-guide.md,docs/guides/user/troubleshooting-guide.md
+docs/guides/user/UBUNTU_INSTALLATION.md,190,docs/guides/user/CONFIGURATION.md,,README.md#configuration
+docs/guides/user/filesystem-requirements.md,314,docs/guides/user/installation.md,docs/guides/user/installation-guide.md,docs/guides/user/installation-guide.md
+docs/guides/user/filesystem-requirements.md,315,docs/guides/user/configuration.md,,README.md#configuration
+docs/guides/user/filesystem-requirements.md,316,docs/guides/user/troubleshooting.md,docs/guides/user/troubleshooting-guide.md,docs/guides/user/troubleshooting-guide.md
+docs/guides/user/filesystem-requirements.md,317,docs/guides/user/file-manager-integration.md,,internal/nemo/README.nemo-extension.md
+docs/guides/user/quickstart-guide.md,95,docs/guides/offline-functionality.md,docs/3-implementation/offline-functionality.md,docs/3-implementation/offline-functionality.md
+docs/guides/user/quickstart-guide.md,96,docs/guides/DEVELOPMENT.md,docs/guides/developer/DEVELOPMENT.md,docs/guides/developer/DEVELOPMENT.md
+docs/testing/docker-dbus-setup.md,264,docs/2-architecture/dbus-integration.md,docs/guides/developer/dbus-integration.md,docs/guides/developer/dbus-integration.md
+docs/testing/manual-dbus-fallback-guide.md,802,docs/2-architecture/extended-attributes.md,,docs/guides/troubleshooting/xattr-issues.md
+docs/testing/manual-dbus-fallback-guide.md,803,docs/2-architecture/file-status.md,,docs/guides/developer/dbus-integration.md
+docs/testing/manual-nemo-extension-guide.md,1180,docs/2-architecture/file-status.md,,docs/guides/developer/dbus-integration.md
+docs/testing/manual-nemo-extension-guide.md,1181,docs/2-architecture/extended-attributes.md,,docs/guides/troubleshooting/xattr-issues.md
+docs/testing/running-tests.md,751,docs/testing/docker-test-environment.md,docs/4-testing/docker/docker-test-environment.md,docs/4-testing/docker/docker-test-environment.md
+docs/testing/running-tests.md,752,docs/testing/.kiro/steering/testing-conventions.md,.kiro/steering/testing-conventions.md,.kiro/steering/testing-conventions.md
+docs/testing/test-fixtures.md,347,docs/TEST_SETUP.md,docs/4-testing/TEST_SETUP.md,docs/4-testing/TEST_SETUP.md
+docs/testing/test-fixtures.md,348,docs/testing/docker-test-environment.md,docs/4-testing/docker/docker-test-environment.md,docs/4-testing/docker/docker-test-environment.md
+docs/testing/test-fixtures.md,349,docs/testing/.kiro/steering/testing-conventions.md,.kiro/steering/testing-conventions.md,.kiro/steering/testing-conventions.md

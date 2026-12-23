@@ -1,6 +1,6 @@
 # Junie Prompts for Test Suite Improvement
 
-This document contains Junie prompts for implementing the remaining tasks in the [Test Suite Improvement Plan](../../test-suit-improvement-plan.md).
+This document contains Junie prompts for implementing the remaining tasks in the Test Suite Improvement Plan.
 
 ## Phase 2: Improve Test Documentation
 

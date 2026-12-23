@@ -227,6 +227,6 @@ DOCKER_HOST=tcp://172.16.1.104:2376 docker volume rm onemount-runners_runner-1-d
 
 - [Docker Development Workflow](docker-development-workflow.md)
 - [Remote Docker Setup](remote-docker-setup.md)
-- [GitHub Actions Configuration](.github/workflows/)
+- [GitHub Actions Configuration](../../../.github/workflows)
 
 For more information about GitHub Actions runners, see the [official documentation](https://docs.github.com/en/actions/hosting-your-own-runners).

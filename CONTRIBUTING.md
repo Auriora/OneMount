@@ -68,40 +68,15 @@ make deb    # For Debian-based distributions
 
 ## Running Tests
 
-The tests will write and delete files/folders on your OneDrive account at the path `/onemount_tests`. Note that the offline test suite requires `sudo` to remove network access to simulate being offline.
-
-```bash
-# Setup test environment for first time run
-make test-init
-
-# Run all tests
-make test
-
-# Run specific tests
-go test ./fs/...
-go test ./cmd/...
-go test ./ui/...
-```
-
-### JetBrains GoLand Run Configurations
-
-The project includes predefined run configurations for JetBrains GoLand that replicate the functionality of the `make test` command. These configurations are stored in the `.run/` directory.
-
-Available run configurations:
-- **UI Tests** - Runs tests in the UI package, excluding offline tests
-- **Command Tests** - Runs tests in the cmd package
-- **Graph Tests with Race Detection** - Runs tests in the fs/graph package with race detection
-- **FS Tests with Race Detection** - Runs tests in the fs package with race detection
-- **Offline Tests** - Builds the offline test binary and provides instructions for running it
-- **All Tests Except Offline** - Runs all the above tests except for Offline Tests
+Follow the [Docker test workflow](docs/4-testing/README.md#test-execution) from the workspace root. Integration and system tests require the timeout wrapper. Use the authentication override and a dedicated account for real OneDrive tests, which can add or delete remote files. Configure editor test runners to use this same workflow.
 
 ## Coding Standards
 
 The OneMount project follows a set of comprehensive coding standards and best practices. For detailed guidelines, refer to the documents in the `docs/guides/` directory:
 
-- [Coding Standards](docs/guides/coding-standards.md) - Main entry point for all coding standards
-- [Go Coding Standards](docs/guides/go-coding-standards.md) - Comprehensive guide for Go code
-- [Go Logging Best Practices](docs/guides/go-logging-best-practices.md) - Guidelines for structured logging
+- [Coding Standards](docs/guides/developer/coding-standards.md) - Main entry point for all coding standards
+- [Go Coding Standards](docs/guides/developer/coding-standards.md#go-standards) - Comprehensive guide for Go code
+- [Go Logging Best Practices](docs/guides/developer/logging-guidelines.md) - Guidelines for structured logging
 - [Test Best Practices](docs/4-testing/guides/test-guidelines.md) - Best practices for writing tests
 
 Here's a summary of key best practices:

@@ -85,22 +85,12 @@ other OneDrive clients:
   falls back to polling if Socket.IO is unavailable, ensuring reliable synchronization
   in all network conditions.
 
-- **Bidirectional sync.** Although OneMount doesn't actually "sync" any files,
-  any changes that occur on OneDrive will be automatically reflected on your
-  local machine. OneMount will only redownload a file when you access a file
-  that has been changed remotely on OneDrive. If you somehow simultaneously
-  modify a file both locally on your computer and also remotely on OneDrive,
-  your local copy will always take priority (to avoid you losing any local
-  work).
+- **Local edits and synchronization.** OneMount queues uploads in the background. A local save can finish before OneDrive receives the changes. Keep an independent copy of important edits and verify the remote contents. See [recovery steps](docs/guides/user/troubleshooting-guide.md#emergency-recovery) if a file looks stale.
 
-- **Robust offline functionality.** Files you've opened previously will be available even
-  if your computer has no access to the internet. OneMount now supports full read-write
-  operations while offline, with comprehensive conflict resolution when you reconnect.
-  Changes made offline are automatically synchronized with intelligent conflict detection
-  and multiple resolution strategies (last-writer-wins, keep-both, user choice).
+- **Offline access.** Cached files can be read and edited offline. OneMount attempts to synchronize changes after reconnecting. The sync manager defaults to keeping both versions when it detects a conflict. Check the results before discarding either copy.
 
 - **Intelligent cache management with ETag validation.** OneMount uses ETag-based cache
-  validation through delta sync to ensure you always have the latest file versions.
+  validation through delta sync to detect newer remote versions.
   When remote files change, the cache is automatically invalidated and files are
   redownloaded only when you access them. This approach is more efficient than
   traditional sync clients and works seamlessly with Microsoft Graph's pre-authenticated
@@ -174,42 +164,11 @@ Get started with OneMount by installing it using your distribution's package man
 
 #### Ubuntu 24.04 LTS / Linux Mint 22 (Recommended)
 
-1. **Download and install the .deb package:**
-
-   ```bash
-   # Download the latest release
-   wget https://github.com/auriora/OneMount/releases/latest/download/onemount_*.deb
-
-   # Install the package
-   sudo apt update
-   sudo apt install ./onemount_*.deb
-   ```
-
-2. **Or build from source:**
-
-   ```bash
-   # Install dependencies
-   sudo apt update
-   sudo apt install golang-go build-essential pkg-config libwebkit2gtk-4.1-dev git fuse3
-
-   # Clone and build
-   git clone https://github.com/auriora/OneMount.git
-   cd OneMount
-   make all
-   make install
-   ```
+Check [GitHub Releases](https://github.com/Auriora/OneMount/releases) for a compatible package. If none is available, follow the [source build instructions](docs/guides/user/UBUNTU_INSTALLATION.md#method-2-build-from-source).
 
 #### Other Distributions
 
-   ```bash
-   # Arch/Manjaro
-   # Install from AUR: https://aur.archlinux.org/packages/OneMount/
-
-   # Fedora/RHEL/CentOS
-   # RPM packages available in releases
-   ```
-
-For detailed installation instructions including Ubuntu 22.04/Linux Mint 21 support, see our [Ubuntu Installation Guide](docs/guides/user/UBUNTU_INSTALLATION.md).
+See the [installation guide](docs/guides/user/installation-guide.md) for distribution-specific options and source builds. Check the repository for your distribution and version before relying on a package.
 
 #### Getting Started
 
@@ -334,9 +293,8 @@ pip install -r scripts/requirements-dev-cli.txt
 # Build packages
 ./scripts/dev build deb --docker
 
-# Run tests with coverage
-./scripts/dev test coverage --threshold-line 85
-./scripts/dev test system --category comprehensive
+# Docker unit tests
+docker compose -f docker/compose/docker-compose.test.yml run --rm unit-tests
 
 # Analyze code quality
 ./scripts/dev analyze test-suite --mode resolve
@@ -363,34 +321,7 @@ For detailed CLI documentation, see [Development CLI Guide](scripts/README.md).
 
 ### Running the tests
 
-The tests will write and delete files/folders on your onedrive account at the
-path `/onemount_tests`. Note that the offline test suite requires `sudo` to
-remove network access to simulate being offline.
-
-```bash
-# setup test tooling for first time run
-make test-init
-
-# actually run tests
-make test
-
-# run only the Python tests for nemo-OneMount.py
-make test-python
-
-# run only the Go tests for the D-Bus interface
-go test -v ./fs -run TestDBus
-
-# run comprehensive system tests with real OneDrive account
-make system-test-real
-
-# run all system test categories
-make system-test-all
-
-# Using the new CLI tool (recommended)
-./scripts/dev test coverage --threshold-line 80
-./scripts/dev test system --category comprehensive
-./scripts/dev test docker all --verbose
-```
+Use [Docker test instructions](docs/4-testing/README.md#test-execution) from the repository root. Tests that access OneDrive can create and delete files. Use a disposable account. Integration and system tests require the timeout wrapper and authenticated tests require the Compose auth override.
 
 The test suite includes:
 - Go tests for the filesystem functionality
@@ -441,6 +372,8 @@ For more information about OneMount:
 * [Testing Documentation](docs/4-testing/) - Comprehensive testing guides and framework documentation
 
 ### Project Resources
+
+- [Backlog](docs/backlog/README.md), [roadmap](docs/roadmap/README.md) and [retired document index](docs/archive/deleted-documents.md)
 * [GitHub Issues](https://github.com/auriora/OneMount/issues) - Report bugs or request features
 * [GitHub Releases](https://github.com/auriora/OneMount/releases) - Download the latest releases
 
@@ -452,7 +385,7 @@ For more information about OneMount:
 
 * **OneDrive Recycle Bin**: Microsoft does not expose the OneDrive Recycle Bin APIs. To empty or restore the OneDrive Recycle Bin, you must use the OneDrive web UI. OneMount uses the native system trash/restore functionality independently.
 
-* **Large files**: OneMount loads files into memory when you access them. This makes things fast but doesn't work well with very large files. Use a sync client like [rclone](https://rclone.org/) for multi-gigabyte files.
+* **Large files.** Uploads below 100 MiB use in-memory content. Larger uploads stream from disk. Concurrent transfers can still create memory pressure. Verify available memory and cache capacity before working with multi-gigabyte files.
 
 * **Backups**: OneDrive is not recommended for backups. Use tools like [restic](https://restic.net/) or [borg](https://www.borgbackup.org/) for reliable encrypted backups.
 
@@ -465,7 +398,7 @@ If you encounter issues with OneMount:
 3. **Search existing issues**: [GitHub Issues](https://github.com/auriora/OneMount/issues) to see if your problem has been reported
 4. **Report new issues** with:
    - System information (Linux distribution, OneMount version)
-   - Debug output (`ONEMOUNT_DEBUG=1 onemount /mount/path`)
+   - Debug output (`onemount --log debug /mount/path`)
    - Log output (`journalctl --user -u onemount@* --since today`)
    - Steps to reproduce the issue
    - Expected vs. actual behavior
@@ -473,6 +406,7 @@ If you encounter issues with OneMount:
 ## Configuration
 
 - **Config file**: `~/.config/onemount/config.yml` (auto-created on first run). Override with `--config-file`.
+- **Cache** — Use top-level `maxCacheSize` (bytes), `cacheExpiration` (days) and `cacheCleanupInterval` (hours). The disk cache limit does not bound process memory.
 - **Realtime**: OneMount supports Socket.IO realtime notifications and polling-only modes. See [Socket.IO Configuration Guide](docs/guides/socketio-configuration.md) for details.
 - **Hydration (downloads)**: `hydration.workers` (1–64, default 4), `hydration.queueSize` (1–100 000, default 500) or CLI `--hydration-workers`, `--hydration-queue-size`.
 - **Metadata requests**: `metadataQueue.workers` (1–64, default 3), `metadataQueue.highPrioritySize` / `metadataQueue.lowPrioritySize` (1–100 000, defaults 100/1000) or CLI `--metadata-workers`, `--metadata-high-queue-size`, `--metadata-low-queue-size`.

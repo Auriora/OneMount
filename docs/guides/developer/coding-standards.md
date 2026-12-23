@@ -35,8 +35,8 @@ This document serves as the comprehensive guide for all coding standards and bes
 The OneMount project follows industry best practices for software development, with a focus on code quality, maintainability, and performance. These standards ensure consistency across the codebase and make it easier for new developers to contribute to the project.
 
 For specific aspects of development, we also provide additional detailed guides:
-- [Go Logging Best Practices](go_logging_best_practices.md) - Guidelines for structured logging with zerolog
-- [Test Best Practices](test_best_practices.md) - Best practices for writing effective tests
+- [Go Logging Best Practices](logging-guidelines.md) - Guidelines for structured logging with zerolog
+- [Test Best Practices](../../4-testing/guides/test-guidelines.md) - Best practices for writing effective tests
 
 ## Go Standards
 
@@ -214,7 +214,7 @@ For large applications with multiple components:
 - Aim for high test coverage, but focus on critical paths
 - Write benchmarks for performance-critical code
 - Use examples in documentation that also serve as tests
-- For more detailed guidelines, see [Test Best Practices](test_best_practices.md)
+- For more detailed guidelines, see [Test Best Practices](../../4-testing/guides/test-guidelines.md)
 
 ### Logging
 
@@ -224,7 +224,7 @@ For large applications with multiple components:
 - Avoid logging sensitive information
 - Use log levels consistently across the codebase
 - Consider performance implications of logging in hot paths
-- For more detailed guidelines, see [Go Logging Best Practices](go_logging_best_practices.md)
+- For more detailed guidelines, see [Go Logging Best Practices](logging-guidelines.md)
 
 ### Performance Considerations
 

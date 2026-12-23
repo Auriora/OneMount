@@ -2,7 +2,7 @@
 
 Purpose: Practical procedures to diagnose issues quickly without changing dependencies or system state. For end-user fixes, see the Troubleshooting Guide.
 
-Related docs: [Logging Guidelines](logging-guidelines.md), [Logging Examples](logging-examples.md), [Development CLI Guide](../../scripts/README.md), [Docker Dev Workflow](../docker-development-workflow.md), [Test Architecture](../2-architecture-and-design/test-architecture-design.md), [Troubleshooting Guide](troubleshooting-guide.md).
+Related docs: [Logging Guidelines](logging-guidelines.md), [Logging Examples](logging-examples.md), [Development CLI Guide](../../../scripts/README.md), [Docker Dev Workflow](docker-development-workflow.md), [Test Architecture](../../2-architecture/test-architecture-design.md), [Troubleshooting Guide](../user/troubleshooting-guide.md).
 
 ## Quick checklist
 - Reproduce with minimal steps and note exact command/args.

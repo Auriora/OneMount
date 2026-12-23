@@ -1177,8 +1177,8 @@ The following are NOT acceptable:
 
 - [D-Bus Integration Guide](./manual-dbus-integration-guide.md)
 - [D-Bus Fallback Guide](./manual-dbus-fallback-guide.md)
-- [File Status System](../2-architecture/file-status.md)
-- [Extended Attributes](../2-architecture/extended-attributes.md)
+- [File Status System](../guides/developer/dbus-integration.md)
+- [Extended Attributes](../guides/troubleshooting/xattr-issues.md)
 
 ### Nemo Extension Development
 

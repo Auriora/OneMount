@@ -1,5 +1,7 @@
 # Kiro Specs and Steering Reference (OneMount)
 
+For new work, consult the [SLM backlog](../../backlog/README.md), [roadmap](../../roadmap/README.md) and [legacy task dispositions](../../backlog/sources.md).
+
 **Last updated**: 2026-01-28
 
 ## Purpose

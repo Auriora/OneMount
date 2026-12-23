@@ -2,9 +2,9 @@
 
 ## Overview
 
-OneMount provides robust offline functionality that allows users to continue working with their files even when network connectivity is unavailable. This document describes the offline functionality behavior, state transitions, synchronization process, and conflict resolution mechanisms.
+Cached content can remain available for reading and writing offline. A successful local operation can precede remote synchronization. The diagrams describe the intended flow. Recovery after interruption, repeated saves and concurrent edits still requires [verification](../specs/000-save-integrity/requirements.md).
 
-**Implementation Status: ✅ COMPLETE** - All offline functionality features described in this document have been fully implemented and tested as of the current release.
+Keep an independent copy of important edits until verified through OneDrive. If edits are missing, follow [emergency recovery](../guides/user/troubleshooting-guide.md#emergency-recovery).
 
 ## State Transition Diagrams
 
@@ -64,25 +64,25 @@ When the filesystem is in offline mode, the following behaviors apply:
 1. **Read Operations**: Files are served from the local cache if available
 2. **Write Operations**: Changes are cached locally and marked for synchronization
 3. **Create Operations**: New files/directories are created locally and marked for upload
-4. **Delete Operations**: Items are marked for deletion and hidden from view
-5. **Move/Rename Operations**: Changes are cached and will be applied during sync
+4. **Delete Operations**: [Unlink](../../internal/fs/file_operations.go#L408) removes the local entry and cached content. It queues a remote deletion only for an online remote item.
+5. **Move/Rename Operations**: OneMount attempts to record pending renames for later synchronization
 
 ### Cache Management
 
-- **Content Cache**: File contents are stored in the local cache directory ✅ **IMPLEMENTED**
-- **Metadata Cache**: File and directory metadata is stored in the database ✅ **IMPLEMENTED**
-- **Change Tracking**: All modifications are tracked in the offline changes bucket ✅ **IMPLEMENTED**
-- **Conflict Detection**: Checksums and timestamps are used to detect conflicts ✅ **IMPLEMENTED**
-- **Sync Manager**: Comprehensive synchronization with retry mechanisms ✅ **IMPLEMENTED**
-- **Conflict Resolver**: Multiple resolution strategies with user choice ✅ **IMPLEMENTED**
+- **Content Cache**: File contents are stored in the local cache directory
+- **Metadata Cache**: File and directory metadata is stored in the database
+- **Change Tracking**: The upload queue and offline records track changes. Persistence errors can leave incomplete records.
+- **Conflict Detection**: Checksums and timestamps are used to detect conflicts
+- **Sync Manager**: Comprehensive synchronization with retry mechanisms
+- **Conflict Resolver**: The [sync manager](../../internal/fs/sync_manager.go#L46) selects keep-both by default
 
 ## Network Connectivity Detection
 
 ### Detection Mechanisms
 
-1. **Passive Detection**: Monitors API call failures for network error patterns ✅ **IMPLEMENTED**
-2. **Active Detection**: Periodic connectivity checks to Microsoft Graph endpoints ✅ **IMPLEMENTED**
-3. **Error Pattern Analysis**: Enhanced error pattern matching for offline conditions ✅ **IMPLEMENTED**
+1. **Passive Detection**: Monitors API call failures for network error patterns
+2. **Active Detection**: Periodic connectivity checks to Microsoft Graph endpoints
+3. **Error Pattern Analysis**: Enhanced error pattern matching for offline conditions
 
 ### Detection Process
 
@@ -174,38 +174,11 @@ sequenceDiagram
 
 ### Resolution Strategies
 
-1. **Last Writer Wins**: Most recent modification takes precedence ✅ **IMPLEMENTED**
-2. **User Choice**: Present options to user for manual resolution ✅ **IMPLEMENTED**
-3. **Merge**: Attempt automatic merging for compatible changes ✅ **IMPLEMENTED**
-4. **Rename**: Create separate versions with conflict indicators ✅ **IMPLEMENTED**
-5. **Keep Both**: Create separate versions for both local and remote ✅ **IMPLEMENTED**
+The [resolver](../../internal/fs/conflict_resolution.go#L141) supports last-writer-wins and keep-both. Rename delegates to keep-both. The sync manager defaults to keep-both.
 
 ### Conflict Resolution Process
 
-```mermaid
-flowchart TD
-    A[Conflict Detected] --> B{Conflict Type}
-    
-    B -->|Content| C[Compare Timestamps]
-    B -->|Metadata| D[Compare Modification Times]
-    B -->|Existence| E[Check User Preference]
-    B -->|Parent| F[Resolve Parent First]
-    
-    C --> G{Auto-Resolve?}
-    D --> G
-    E --> G
-    F --> G
-    
-    G -->|Yes| H[Apply Resolution]
-    G -->|No| I[Present User Options]
-    
-    I --> J[User Selection]
-    J --> H
-    
-    H --> K[Update Local State]
-    K --> L[Sync to Server]
-    L --> M[Mark Resolved]
-```
+When remote metadata and its parent are available, keep-both creates a conflict inode in memory before retaining local changes. This step alone cannot prove that both versions have durable content. Compare local and remote bytes independently. The resolver does not present an interactive choice or automatically merge document contents.
 
 ## User Feedback Mechanisms
 
@@ -232,18 +205,7 @@ flowchart TD
 
 ## Configuration Options
 
-### Network Monitoring
-
-- `checkInterval`: How often to check network connectivity (default: 15 seconds)
-- `connectivityTimeout`: Timeout for connectivity checks (default: 10 seconds)
-- `feedbackLevel`: Level of user feedback (default: Basic)
-
-### Offline Behavior
-
-- `offlineMode`: Current offline mode setting
-- `cacheRetention`: How long to keep cached content
-- `maxPendingChanges`: Maximum number of pending changes to track
-- `conflictResolution`: Default conflict resolution strategy
+See [Config](../../cmd/common/config.go) for supported YAML fields. Cache expiration and the cleanup interval use `cacheExpiration` (days) and `cacheCleanupInterval` (hours). The sync manager selects the conflict strategy internally. The application does not expose an offline queue limit or conflict policy in this configuration.
 
 ## API Reference
 

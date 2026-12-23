@@ -1,5 +1,7 @@
 # Requirements Traceability Matrix - System Verification and Fix
 
+> **Planning update** — Use B018 for multi-account verification and the source ledger for later fixes to the issue IDs below. See the [backlog](../backlog/README.md), [source ledger](../backlog/sources.md) and [roadmap](../roadmap/README.md).
+
 **Last Updated**: 2025-01-21  
 **Status**: Complete  
 **Spec**: `.kiro/specs/system-verification-and-fix/`
@@ -74,9 +76,9 @@ This document provides comprehensive traceability between:
 **Artifacts**:
 - `tests/manual/test_basic_mounting.sh`
 - `tests/manual/test_mount_validation.sh`
-- `scripts/test-task-5.4-filesystem-operations.sh`
-- `scripts/test-task-5.5-unmounting-cleanup.sh`
-- `scripts/test-task-5.6-signal-handling.sh`
+- `tests/system/task-5.4-filesystem-operations.sh`
+- `tests/system/task-5.5-unmounting-cleanup.sh`
+- `tests/system/task-5.6-signal-handling.sh`
 - `internal/fs/mount_integration_test.go`
 - `internal/fs/mount_integration_real_test.go`
 
@@ -794,4 +796,3 @@ The following features are intentionally deferred to v1.1+ per `docs/0-project-m
 - **Verification Tracking**: `docs/reports/verification-tracking.md`
 - **Deferred Features**: `docs/0-project-management/deferred_features.md`
 - **Test Results**: `test-artifacts/logs/`
-

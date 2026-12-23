@@ -227,8 +227,8 @@ const (
 
 ## References
 
-- [Requirement 17: Realtime Subscription Management](../../1-requirements/software-requirements-specification.md#requirement-17)
-- [Requirement 20: Engine.IO / Socket.IO Transport Implementation](../../1-requirements/software-requirements-specification.md#requirement-20)
+- [Current specific requirements](../../1-requirements/srs/3-specific-requirements.md)
+- [Socket.IO configuration](../../guides/socketio-configuration.md)
 - [Socket.IO Implementation](../../../internal/socketio/)
 - [Subscription Manager Implementation](../../../internal/fs/filesystem_types.go)
 - [Microsoft Graph Socket.IO Documentation](https://docs.microsoft.com/en-us/graph/api/subscription-post-subscriptions)

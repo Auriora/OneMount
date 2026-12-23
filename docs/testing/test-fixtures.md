@@ -344,9 +344,9 @@ mockClient.AddMockResponse("/me/drive/items/id/content", content, 200, nil)
 
 ## Related Documentation
 
-- [Test Setup Guide](../TEST_SETUP.md) - Complete test environment setup
-- [Docker Test Environment](docker-test-environment.md) - Docker-specific details
-- [Testing Conventions](.kiro/steering/testing-conventions.md) - Testing standards
+- [Test Setup Guide](../4-testing/TEST_SETUP.md) - Complete test environment setup
+- [Docker Test Environment](../4-testing/docker/docker-test-environment.md) - Docker-specific details
+- [Testing Conventions](../../.kiro/steering/testing-conventions.md) - Testing standards
 
 ## Summary
 

@@ -149,7 +149,7 @@ None - this is the first release.
 
 ### Security
 
-- Authentication tokens encrypted at rest using AES-256
+- Correction (2026-12-23) — The earlier AES-256 claim was inaccurate. The [token writer](internal/graph/oauth2.go#L64) stores JSON and requests owner-only permissions for new files.
 - Token files created with 0600 permissions (owner read/write only)
 - All Microsoft Graph API communication uses HTTPS/TLS 1.2+
 - Certificate chain validation enforced
@@ -175,6 +175,5 @@ None - this is the first release.
 - [Offline Functionality Guide](docs/3-implementation/offline-functionality.md)
 - [Authentication Architecture](docs/guides/developer/authentication-token-paths-v2.md)
 - [Running Tests Guide](docs/testing/running-tests.md)
-- [Docker Test Environment](docs/testing/docker-test-environment.md)
+- [Docker Test Environment](docs/4-testing/docker/docker-test-environment.md)
 - [Troubleshooting Guide](docs/guides/user/troubleshooting-guide.md)
-

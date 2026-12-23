@@ -11,7 +11,6 @@ This file contains examples of security tests using the OneMount test framework.
 3. [Authorization Tests](#authorization-tests)
 4. [Input Validation Tests](#input-validation-tests)
 5. [Secure Storage Tests](#secure-storage-tests)
-6. [Network Security Tests](#network-security-tests)
 
 ## Introduction to Security Testing
 

@@ -1,4 +1,6 @@
 # OneMount Complete Review Summary
+
+> **Planning update** — The historical release targets below are superseded by R001–R007. See the [backlog](../backlog/README.md), [source ledger](../backlog/sources.md) and [roadmap](../roadmap/README.md).
 **Date**: February 27, 2026  
 **Reviewer**: AI Agent (Augment)  
 **Scope**: Complete project and documentation review  
@@ -34,7 +36,7 @@ This document summarizes the complete review of the OneMount project conducted o
 ---
 
 ### 2. Executive Summary (150 lines)
-**File**: `2026-02-27-project-review-executive-summary.md`
+**File**: [2026-02-27-project-review-executive-summary](https://github.com/Auriora/OneMount/blob/7a178a0e50f0d57e10ded6f297a0d0f9c08df3e4/docs/reports/2026-02-27-project-review-executive-summary.md)
 
 **Key Message**: DO NOT release v1.0 until 2 blocking issues resolved (3-5 days)
 
@@ -66,7 +68,7 @@ This document summarizes the complete review of the OneMount project conducted o
 ---
 
 ### 4. Quick Reference Card (150 lines)
-**File**: `2026-02-27-quick-reference-card.md`
+**File**: [2026-02-27-quick-reference-card](https://github.com/Auriora/OneMount/blob/7a178a0e50f0d57e10ded6f297a0d0f9c08df3e4/docs/reports/2026-02-27-quick-reference-card.md)
 
 **Purpose**: Fast reference for developers executing the action plan
 

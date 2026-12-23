@@ -319,7 +319,7 @@ Understanding the rationale helps ensure compliance:
 - **Test Fixtures Guide**: `docs/testing/test-fixtures.md` - Detailed fixture usage and examples
 - **Setup Guide**: `docs/TEST_SETUP.md` - Comprehensive test environment setup
 - **Docker Guide**: `docs/testing/docker-test-environment.md` - Docker-specific details
-- **Task Summary**: `docs/TASK_1_SUMMARY.md` - Docker environment validation results
+- **Task Summary**: [Historical Docker review](../../docs/archive/deleted-documents.md) - Docker environment validation results
 
 ## Test Organization
 

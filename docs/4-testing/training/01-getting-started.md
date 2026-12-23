@@ -164,4 +164,4 @@ Now that you've learned the basics of the OneMount test framework, you can:
 3. Practice your skills with the [Practice Exercises](04-exercises/)
 4. Learn about advanced topics in the [Advanced Topics](05-advanced-topics/) section
 
-For more information about best practices for writing tests, refer to the [Test Guidelines](../../guides/testing/test-guidelines.md).
+For more information about best practices for writing tests, refer to the [Test Guidelines](../guides/test-guidelines.md).

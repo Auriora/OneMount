@@ -131,7 +131,7 @@ The OneMount project follows a set of comprehensive coding standards and best pr
 - [Design Guidelines](design-guidelines.md) - Guidelines for designing components
 - [Logging Guidelines](logging-guidelines.md) - Guidelines for structured logging
 - [Logging Examples](logging-examples.md) - Examples of proper logging
-- [Test Guidelines](testing/test-guidelines.md) - Best practices for writing tests
+- [Test Guidelines](../../4-testing/guides/test-guidelines.md) - Best practices for writing tests
 - [Threading Guidelines](threading-guidelines.md) - Guidelines for concurrent programming
 - [D-Bus Integration](dbus-integration.md) - Guidelines for D-Bus integration
 

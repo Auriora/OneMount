@@ -1,5 +1,7 @@
 # OneMount System Verification Tracking
 
+> **Planning update** — The source ledger reconciles local issue IDs with subsequent fixes. Counts and statuses below are historical. See the [backlog](../backlog/README.md), [source ledger](../backlog/sources.md) and [roadmap](../roadmap/README.md).
+
 **Last Updated**: 2025-11-12  
 **Status**: In Progress  
 **Overall Progress**: 103/165 tasks completed (62%)

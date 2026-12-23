@@ -1,4 +1,6 @@
 # OneMount v1.0 Blocking Issues - Detailed Action Plan
+
+> **Planning update** — B019 supersedes these counts. Check the current test inventory and April results before implementation. See the [backlog](../backlog/README.md), [source ledger](../backlog/sources.md) and [roadmap](../roadmap/README.md).
 **Date**: February 27, 2026  
 **Status**: READY TO EXECUTE  
 **Estimated Time**: 3-5 days  

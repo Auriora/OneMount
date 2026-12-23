@@ -1,5 +1,7 @@
 # OneMount Code Analysis Findings and Resolution Plan
 
+> **Planning update** — B024, B029 and B031 require a fresh baseline before acting on these counts. See the [backlog](../backlog/README.md), [source ledger](../backlog/sources.md) and [roadmap](../roadmap/README.md).
+
 ## Executive Summary
 
 This document outlines the findings from comprehensive static code analysis performed on the OneMount codebase using `go vet`, `staticcheck`, and `golangci-lint`. The analysis identified and resolved critical issues while documenting remaining items for future improvement.

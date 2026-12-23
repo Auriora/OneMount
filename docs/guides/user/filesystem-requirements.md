@@ -306,12 +306,12 @@ If you encounter issues:
 
 1. Check this troubleshooting guide
 2. Review logs: `journalctl --user -u onemount`
-3. Enable debug logging: `onemount --log-level debug`
+3. Enable debug logging: `onemount --log debug /path/to/mount/point`
 4. Report issues: https://github.com/auriora/onemount/issues
 
 ## See Also
 
-- [Installation Guide](installation.md)
-- [Configuration Guide](configuration.md)
-- [Troubleshooting Guide](troubleshooting.md)
-- [File Manager Integration](file-manager-integration.md)
+- [Installation Guide](installation-guide.md)
+- [Configuration Guide](../../../README.md#configuration)
+- [Troubleshooting Guide](troubleshooting-guide.md)
+- [File Manager Integration](../../../internal/nemo/README.nemo-extension.md)

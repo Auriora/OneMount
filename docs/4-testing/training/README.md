@@ -20,6 +20,5 @@ This directory contains training materials for the OneMount test framework imple
 
 ## Additional Resources
 
-- [Test Guidelines](../../guides/testing/test-guidelines.md) - Best practices for writing tests in the OneMount project
-- [Test Architecture Design](../../2-architecture-and-design/test-architecture-design.md) - Detailed information about the test architecture
-- [Test Design Implementation Plan](../../0-project-management/Testing%20Improvement%20plan/test-design-implementation-plan.md) - Implementation plan for the test framework
+- [Test Guidelines](../guides/test-guidelines.md) - Best practices for writing tests in the OneMount project
+- [Test Architecture Design](../../2-architecture/test-architecture-design.md) - Detailed information about the test architecture

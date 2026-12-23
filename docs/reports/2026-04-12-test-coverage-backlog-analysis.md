@@ -1,5 +1,7 @@
 # Test Coverage Backlog Analysis
 
+> **Planning update** — B019 tracks remaining evidence gaps separately from the completed fixture work. See the [backlog](../backlog/README.md), [source ledger](../backlog/sources.md) and [roadmap](../roadmap/README.md).
+
 **Date**: 2026-04-12  
 **Type**: Coverage Report  
 **Scope**: All `*_test.go` files across the codebase  

@@ -409,6 +409,6 @@ If you need help:
 ## See Also
 
 - [Filesystem Requirements](../user/filesystem-requirements.md)
-- [File Manager Integration](../user/file-manager-integration.md)
-- [Configuration Guide](../user/configuration.md)
-- [Troubleshooting Guide](troubleshooting.md)
+- [File Manager Integration](../../../internal/nemo/README.nemo-extension.md)
+- [Configuration Guide](../../../README.md#configuration)
+- [Troubleshooting Guide](../user/troubleshooting-guide.md)

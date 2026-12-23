@@ -1,5 +1,7 @@
 # Lazy Directory Loading Performance Issue
 
+> **Planning update** — B020 retains performance, manual and documentation checks after the prefetch changes. See the [backlog](../backlog/README.md), [source ledger](../backlog/sources.md) and [roadmap](../roadmap/README.md).
+
 **Date**: 2026-01-27  
 **Status**: 🔍 Investigation Required  
 **Severity**: Medium  

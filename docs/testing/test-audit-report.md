@@ -1,5 +1,7 @@
 # Test Naming Convention Audit Report
 
+> **Planning update** — B019 reconciles these obsolete counts with later labeling and coverage reports. See the [backlog](../backlog/README.md), [source ledger](../backlog/sources.md) and [roadmap](../roadmap/README.md).
+
 **Date**: January 22, 2026  
 **Task**: 46.1.1 - Audit all test functions for correct naming conventions  
 **Status**: CRITICAL - Blocking all test execution

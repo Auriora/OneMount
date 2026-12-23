@@ -21,14 +21,7 @@
 
 ### Package Manager Installation
 
-#### Fedora/CentOS/RHEL
-```bash
-sudo dnf copr enable auriora/onemount
-sudo dnf install onemount
-```
-
-#### Ubuntu/Debian
-**Building from source required** - See [Installation Guide](installation-guide.md)
+Check the [installation guide](installation-guide.md) for package availability on your distribution and source build instructions.
 
 ## Initial Setup
 
@@ -39,11 +32,17 @@ sudo dnf install onemount
 4. Configure mount point (default: ~/OneDrive)
 
 ### Command-Line Setup
-```bash 
-onemount-launcher
-``` 
+
+Choose an empty directory. If the example directory already contains files, choose another path for both commands.
+
+```bash
+mkdir -p "$HOME/OneDrive"
+onemount "$HOME/OneDrive"
+```
 
 ## Daily Usage
+
+For important documents, edit an independent local copy and verify the uploaded version through OneDrive. A successful local save does not confirm cloud delivery.
 
 ### File Operations
 
@@ -65,32 +64,32 @@ OneMount provides several ways to check file status and sync information:
 # View overall sync statistics
 onemount --stats /mount/path
 
-# Check if filesystem is online/offline
+# Check whether the filesystem is mounted
 mount | grep onemount
 ```
 
 #### File Manager Integration
 - **File Properties**: Right-click files to see sync status
 - **Mount Status**: Check if mount point is accessible
-- **Network Indicator**: Filesystem automatically switches to read-only when offline
+- **Network Indicator**: Cached files can be edited offline. Uncached content may be unavailable.
 
 #### Offline Functionality
 - **Automatic Detection**: Network connectivity is monitored automatically
 - **Cached Access**: Previously accessed files remain available offline
-- **Change Tracking**: Modifications made offline are synchronized when reconnected
-- **Conflict Resolution**: Automatic handling of conflicts when changes occur both locally and remotely
+- **Change Tracking**: OneMount attempts to upload pending changes after reconnecting. Verify important edits with a separate cloud download.
+- **Conflict Resolution**: The sync manager defaults to keeping both versions. Preserve a local copy until you have verified the outcome.
 
 ## Command Reference
 
 | Command | Purpose |
 |---------|----------|
 | `onemount-launcher` | Start OneMount |
-| `onemount --stats` | Check sync status |
+| `onemount --stats /mount/path` | Check sync status |
 | `onemount --help`  | View all options |
 
 ## Advanced Topics
 
 - [Complete Installation Guide](installation-guide.md) - Detailed installation and configuration instructions
 - [Troubleshooting Guide](troubleshooting-guide.md) - Solutions for common issues and problems
-- [Offline Functionality](../offline-functionality.md) - Complete guide to offline features and synchronization
-- [Development Guidelines](../DEVELOPMENT.md) - Information for contributors and developers
+- [Offline Functionality](../../3-implementation/offline-functionality.md) - Complete guide to offline features and synchronization
+- [Development Guidelines](../developer/DEVELOPMENT.md) - Information for contributors and developers

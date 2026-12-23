@@ -211,4 +211,4 @@ if err = graph.Rename(id, newName, newParentID, f.auth); err != nil {
 
 ## Conclusion
 
-By following these examples and best practices, you can ensure consistent, maintainable, and debuggable error handling throughout the OneMount project. If you have any questions or need further guidance, refer to the [Error Handling Guidelines](../docs/guides/error-handling-guidelines.md) or ask for help in the developer chat.
+By following these examples and best practices, you can ensure consistent, maintainable, and debuggable error handling throughout the OneMount project. If you have any questions or need further guidance, refer to the [Error Handling Guidelines](error-handling-guidelines.md) or ask for help in the developer chat.

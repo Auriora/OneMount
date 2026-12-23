@@ -1,5 +1,7 @@
 # OneMount CLI Troubleshooting Enhancements
 
+> **Planning update** — B033 retains this proposal for prioritization under R006. See the [backlog](../backlog/README.md), [source ledger](../backlog/sources.md) and [roadmap](../roadmap/README.md).
+
 **Date**: 2026-01-22  
 **Status**: Proposal  
 **Priority**: High  

@@ -116,41 +116,11 @@ docker compose -f docker/compose/docker-compose.test.yml run --rm unit-tests --v
 
 ### Integration Tests
 
-Integration tests require FUSE device access:
-
-```bash
-docker compose -f docker/compose/docker-compose.test.yml run --rm integration-tests
-```
-
-The container is automatically configured with:
-- `/dev/fuse` device
-- `SYS_ADMIN` capability
-- `apparmor:unconfined` security option
+Use the [timeout wrapper](../README.md#test-execution) and check the container has FUSE access. Authenticated tests require a [verified account override](../TEST_SETUP.md#token-validation).
 
 ### System Tests
 
-System tests require OneDrive authentication:
-
-```bash
-# Ensure auth tokens exist
-ls test-artifacts/.auth_tokens.json
-
-# Run system tests
-docker compose -f docker/compose/docker-compose.test.yml run --rm system-tests
-```
-
-System tests have:
-- Longer timeout (30m default)
-- More resources (6GB RAM, 4 CPUs)
-- Auth token mounting
-
-### All Tests
-
-Run all test types in sequence:
-
-```bash
-docker compose -f docker/compose/docker-compose.test.yml run --rm test-runner all
-```
+Use a disposable OneDrive account and the same wrapper. Confirm the selected test belongs to the package the wrapper runs. Do not use the unwrapped aggregate runner for these tests.
 
 ### Coverage Analysis
 
@@ -191,11 +161,8 @@ ls -l /dev/fuse
 GO_TAGS="$(bash scripts/detect-go-build-tags.sh 2>/dev/null || true)"
 go build -tags="$GO_TAGS" -o build/onemount ./cmd/onemount
 
-# Run specific tests
-go test -v ./internal/fs -run TestCache
-
-# Check auth tokens
-ls -la ~/.onemount-tests/.auth_tokens.json
+# Inspect container configuration without printing credentials
+go env GOOS GOARCH
 
 # Exit shell
 exit
@@ -270,7 +237,6 @@ The test container mounts:
 
 2. **Test Artifacts**: `/tmp/home-tester/.onemount-tests` (read-write)
    - Test logs and output
-   - Auth tokens
    - Temporary files
 
 3. **Coverage**: `/workspace/coverage` (read-write, coverage service only)
@@ -303,7 +269,6 @@ The test environment uses:
 
 ```
 test-artifacts/
-├── .auth_tokens.json          # Auth tokens (gitignored)
 ├── logs/                      # Test logs
 │   ├── fusefs_tests.log
 │   └── fusefs_tests.race
@@ -378,22 +343,7 @@ echo "GROUP_ID=$(id -g)" >> docker/compose/.env
 
 #### 3. Auth Token Issues
 
-**Error**: `Auth tokens not found` or `Invalid credentials`
-
-**Solution**:
-```bash
-# Verify token file exists
-ls -la test-artifacts/.auth_tokens.json
-
-# Check token format
-python3 -c "import json; json.load(open('test-artifacts/.auth_tokens.json'))"
-
-# Check token expiration
-python3 -c "import json, time; data = json.load(open('test-artifacts/.auth_tokens.json')); print('Expired' if data['expires_at'] < time.time() else 'Valid')"
-
-# Re-authenticate if needed
-./build/onemount --auth
-```
+Check the [authentication reference](../TEST_SETUP.md#authentication-reference-system). The current workflow mounts a directory instead of copying credentials into the artifacts directory.
 
 #### 4. Build Failures
 
@@ -506,65 +456,13 @@ ONEMOUNT_TEST_TIMEOUT=10m
 
 ## CI/CD Integration
 
-### GitHub Actions
-
-Example workflow:
-
-```yaml
-name: Tests
-
-on: [push, pull_request]
-
-jobs:
-  test:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v3
-      
-      - name: Build test images
-        run: |
-          docker compose -f docker/compose/docker-compose.build.yml build
-      
-      - name: Run unit tests
-        run: |
-          docker compose -f docker/compose/docker-compose.test.yml run --rm unit-tests
-      
-      - name: Run integration tests
-        run: |
-          docker compose -f docker/compose/docker-compose.test.yml run --rm integration-tests
-      
-      - name: Upload test artifacts
-        if: always()
-        uses: actions/upload-artifact@v3
-        with:
-          name: test-artifacts
-          path: test-artifacts/logs/
-```
-
-### GitLab CI
-
-Example `.gitlab-ci.yml`:
-
-```yaml
-test:
-  image: docker:latest
-  services:
-    - docker:dind
-  script:
-    - docker compose -f docker/compose/docker-compose.build.yml build
-    - docker compose -f docker/compose/docker-compose.test.yml run --rm unit-tests
-  artifacts:
-    paths:
-      - test-artifacts/logs/
-    when: always
-```
+Use the [CI setup requirements](../TEST_SETUP.md#cicd-integration) and the [same Docker workflow](../README.md#test-execution) in CI. Keep integration and system jobs isolated from other test containers.
 
 ## References
 
-- [Test Setup Documentation](../../test-artifacts/TEST_SETUP.md)
-- [Docker Compose Test Configuration](../../docker/compose/docker-compose.test.yml)
-- [Docker Compose Build Configuration](../../docker/compose/docker-compose.build.yml)
-- [Base Dockerfile](../../packaging/docker/Dockerfile)
-- [Test Runner Dockerfile](../../packaging/docker/Dockerfile.test-runner)
-- [Test Entrypoint Script](../../packaging/docker/test-entrypoint.sh)
-- [System Verification Design](../../.kiro/specs/system-verification-and-fix/design.md)
+- [Test Setup Documentation](../TEST_SETUP.md)
+- [Docker Compose Test Configuration](../../../docker/compose/docker-compose.test.yml)
+- [Docker Compose Build Configuration](../../../docker/compose/docker-compose.build.yml)
+- [Test Runner Dockerfile](../../../docker/images/test-runner/Dockerfile)
+- [Test Entrypoint Script](../../../docker/scripts/test-entrypoint.sh)
+- [Archived system verification design](../../../.kiro/specs/archive/system-verification-and-fix/design.md)

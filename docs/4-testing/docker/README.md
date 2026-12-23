@@ -37,22 +37,7 @@ All OneMount tests MUST be run inside Docker containers to ensure:
 
 ## Quick Start
 
-```bash
-# Build test images
-./docker/scripts/build-images.sh test-runner
-
-# Run unit tests
-docker compose -f docker/compose/docker-compose.test.yml run --rm unit-tests
-
-# Run integration tests
-docker compose -f docker/compose/docker-compose.test.yml run --rm integration-tests
-
-# Run system tests (requires auth tokens)
-docker compose -f docker/compose/docker-compose.test.yml run --rm system-tests
-
-# Interactive shell for debugging
-docker compose -f docker/compose/docker-compose.test.yml run --rm shell
-```
+Follow the [Docker commands and timeout wrapper](../README.md#test-execution) and [authentication setup](../TEST_SETUP.md#authentication-reference-system).
 
 ## Test Services
 
@@ -64,12 +49,10 @@ docker compose -f docker/compose/docker-compose.test.yml run --rm shell
 
 ## Authentication
 
-Test authentication tokens are stored in `test-artifacts/.auth_tokens.json` (gitignored).
-
-See [QUICK-AUTH-SETUP.md](QUICK-AUTH-SETUP.md) for setup instructions.
+The Compose override references a dedicated account read-only. Verify the selected account using [test setup](../TEST_SETUP.md#token-validation).
 
 ## Related Documentation
 
-- [Testing Conventions](../../guides/ai-agent/AGENT-RULE-Testing-Conventions.md) - Complete Docker testing rules
+- [Testing Conventions](../../../AGENTS.md) - Complete Docker testing rules
 - [Test Setup](../TEST_SETUP.md) - General test setup
 - [Test Guidelines](../guides/test-guidelines.md) - Testing best practices

@@ -261,7 +261,7 @@ We chose to start a D-Bus session daemon in the container because:
 - [D-Bus Specification](https://dbus.freedesktop.org/doc/dbus-specification.html)
 - [D-Bus Tutorial](https://dbus.freedesktop.org/doc/dbus-tutorial.html)
 - [godbus Documentation](https://pkg.go.dev/github.com/godbus/dbus/v5)
-- [OneMount D-Bus Integration](../../docs/2-architecture/dbus-integration.md)
+- [OneMount D-Bus Integration](../guides/developer/dbus-integration.md)
 
 ## Related Files
 

@@ -44,4 +44,4 @@ The OneMount Test Framework is built around a core `TestFramework` class that pr
 - Mock Providers (see code comments in `internal/testutil/mock/` directory): Guide for using mock providers
 - Network Simulator (see code comments in `internal/testutil/framework/network_simulator.go`): Guide for simulating network conditions
 - [Test Sandbox Guide](components/test-sandbox-guide.md): Guide for using the test sandbox
-- [Troubleshooting Guide](../testing-troubleshooting.md): Guide for troubleshooting common testing issues
+- [Test setup and troubleshooting](../TEST_SETUP.md): Guide for troubleshooting common testing issues

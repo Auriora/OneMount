@@ -36,10 +36,7 @@ The `account-hash` is a unique identifier derived from your account email addres
 
 ### Token Security Features
 
-1. **Encryption**: Tokens are encrypted at rest using AES-256 encryption
-2. **File Permissions**: Token files have `0600` permissions (only you can read/write)
-3. **Secure Location**: Tokens stored in your user cache directory
-4. **No Logging**: Tokens are never written to log files
+OneMount writes credentials as JSON. New token files request owner-only access (0600) and new parent directories request 0700. Existing permissions may differ. The application does not encrypt this file. Protect the cache like other credentials and never include it in support bundles.
 
 ### Token Lifecycle
 
@@ -67,36 +64,15 @@ cat ~/.cache/onemount/accounts/*/auth_tokens.json | jq '.expires_at, .account'
 onemount --auth-only ~/OneDrive
 ```
 
-#### Remove Tokens
+#### Recover access to one account
 
-```bash
-# Remove all cached data including tokens
-onemount --wipe-cache --cache-dir ~/.cache/onemount
+Preserve edited documents outside the mount and verify cloud copies first. Confirm the affected mount and its account. Use `onemount --auth-only ~/OneDrive` with that mount point. Existing credentials may be reused. If access remains blocked, consult the [lookup and migration guide](../developer/authentication-token-paths-v2.md) before changing any files.
 
-# Or manually remove token files
-rm -rf ~/.cache/onemount/accounts/
-```
-
-#### Refresh Tokens Manually
-
-Tokens are automatically refreshed, but you can force re-authentication:
-
-```bash
-# Remove old tokens and re-authenticate
-rm ~/.cache/onemount/accounts/*/auth_tokens.json
-onemount --auth-only ~/OneDrive
-```
+Do not wipe the cache to refresh a token. The reset operation removes the configured cache directory and may discard unsynchronized edits from multiple mounts.
 
 ## Multi-Account Setup
 
-### Supported Account Types
-
-OneMount supports multiple account types simultaneously:
-
-- **Personal OneDrive**: Microsoft personal accounts (outlook.com, hotmail.com, etc.)
-- **OneDrive for Business**: Work or school accounts (Microsoft 365)
-- **Shared Drives**: Drives shared with you by other users
-- **Shared Items**: Individual files/folders shared with you
+Use a separate empty mount point for each personal or work account. Confirm the account and drive contents before writing. The CLI has no option for selecting an arbitrary shared drive by ID.
 
 ### Setting Up Multiple Accounts
 
@@ -106,10 +82,11 @@ OneMount supports multiple account types simultaneously:
 # Create directories for each account
 mkdir -p ~/OneDrive-Personal
 mkdir -p ~/OneDrive-Work
-mkdir -p ~/OneDrive-Shared
 ```
 
 #### Step 2: Authenticate Each Account
+
+Use these commands for initial setup. Authentication-only mode removes legacy and mount-specific token files before signing in. Check existing mounts and credentials before repeating this step.
 
 ```bash
 # Authenticate personal account
@@ -117,12 +94,11 @@ onemount --auth-only ~/OneDrive-Personal
 
 # Authenticate work account
 onemount --auth-only ~/OneDrive-Work
-
-# Authenticate shared drive (requires drive ID)
-onemount --auth-only --drive-id abc123 ~/OneDrive-Shared
 ```
 
 #### Step 3: Mount Accounts
+
+Run each mount in its own terminal.
 
 ```bash
 # Mount personal account
@@ -130,9 +106,6 @@ onemount ~/OneDrive-Personal
 
 # Mount work account
 onemount ~/OneDrive-Work
-
-# Mount shared drive
-onemount --drive-id abc123 ~/OneDrive-Shared
 ```
 
 ### Account Isolation
@@ -142,7 +115,6 @@ Each account has:
 - **Separate tokens**: Stored in account-specific directories
 - **Separate cache**: Metadata and file content cached independently
 - **Separate sync**: Changes tracked independently per account
-- **No cross-contamination**: Accounts don't interfere with each other
 
 ### Managing Multiple Accounts
 
@@ -162,9 +134,6 @@ onemount --stats ~/OneDrive-Work
 ```bash
 # Unmount specific account
 fusermount -u ~/OneDrive-Personal
-
-# Or use onemount unmount
-onemount --unmount ~/OneDrive-Personal
 ```
 
 #### Switch Between Accounts
@@ -229,7 +198,7 @@ Features:
 If using OneMount on a shared computer:
 
 - **Unmount before leaving** your session
-- **Clear cache** when done: `onemount --wipe-cache`
+- **Protect local data** by signing out of the desktop session when finished. Keep the cache private.
 - **Use separate user accounts** on the system
 - **Consider using headless mode** to avoid browser history
 
@@ -273,7 +242,6 @@ If using OneMount on a shared computer:
 
 4. **Re-authenticate**:
    ```bash
-   rm ~/.cache/onemount/accounts/*/auth_tokens.json
    onemount --auth-only ~/OneDrive
    ```
 
@@ -305,11 +273,7 @@ If using OneMount on a shared computer:
    - Check if OneMount is still authorized
    - Visit https://account.microsoft.com/privacy/app-access
 
-3. **Clear old tokens**:
-   ```bash
-   rm -rf ~/.cache/onemount/accounts/
-   onemount --auth-only ~/OneDrive
-   ```
+3. **Review the account mapping** in the [token lookup guide](../developer/authentication-token-paths-v2.md). Avoid deleting credentials for other accounts.
 
 ### "Permission denied" on Token Files
 
@@ -332,11 +296,7 @@ If using OneMount on a shared computer:
    chown $USER:$USER ~/.cache/onemount/accounts/*/auth_tokens.json
    ```
 
-3. **Recreate tokens**:
-   ```bash
-   rm -rf ~/.cache/onemount/accounts/
-   onemount --auth-only ~/OneDrive
-   ```
+3. **Retry authentication** for the affected mount once its owner and permissions are correct.
 
 ### Multiple Accounts Not Working
 
@@ -365,12 +325,7 @@ If using OneMount on a shared computer:
    cat ~/.config/onemount/mounts.json
    ```
 
-3. **Clear registry and re-mount**:
-   ```bash
-   rm ~/.config/onemount/mounts.json
-   onemount --auth-only ~/OneDrive-Personal
-   onemount --auth-only ~/OneDrive-Work
-   ```
+3. **Compare the registered accounts with your mount points.** Keep the registry intact while checking account-specific authentication.
 
 ### Headless Authentication Issues
 
@@ -440,6 +395,6 @@ If you continue to have authentication issues:
 ## References
 
 - [Authentication Architecture](../../2-architecture/authentication.md)
-- [Authentication Token Paths](../developer/authentication-token-paths.md)
+- [Authentication Token Paths](../developer/authentication-token-paths-v2.md)
 - [Security Testing Guide](../../4-testing/guides/frameworks/security-testing-guide.md)
 - [Troubleshooting Guide](troubleshooting-guide.md)

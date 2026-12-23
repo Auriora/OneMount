@@ -12,24 +12,19 @@ This directory contains all testing-related documentation for OneMount.
 
 ### Docker-Based Testing
 
-All OneMount tests MUST be run inside Docker containers. See [Docker Test Environment](docker/docker-test-environment.md) for details.
+Run tests from the workspace root in Docker. See [repository instructions](../../AGENTS.md) and [test setup](TEST_SETUP.md). Authenticated tests can modify or delete remote files. Use a dedicated test account.
 
-**Quick Commands:**
 ```bash
-# Unit tests
 docker compose -f docker/compose/docker-compose.test.yml run --rm unit-tests
-
-# Integration tests
-docker compose -f docker/compose/docker-compose.test.yml run --rm integration-tests
-
-# System tests
-docker compose -f docker/compose/docker-compose.test.yml run --rm system-tests
-
-# All tests with coverage
-docker compose -f docker/compose/docker-compose.test.yml run --rm test-runner all
 ```
 
-See [Testing Conventions](../guides/ai-agent/AGENT-RULE-Testing-Conventions.md) for complete Docker testing guidelines.
+Integration and system tests require [the timeout wrapper](../../scripts/timeout-test-wrapper.sh). Replace the selector with an existing test name. For example, after verifying the test account and override, run the filesystem cache validation test with a 60-second timeout.
+
+```bash
+./scripts/timeout-test-wrapper.sh "TestIT_FS_ETag_01_CacheValidationWithTimeoutFix" 60
+```
+
+For authenticated runs first confirm that `docker/compose/docker-compose.auth.yml` exists and refers to the intended account. The wrapper adds `-f docker/compose/docker-compose.auth.yml` when present. Its current selector runs only `./internal/fs`. Other package suites need wrapper support before execution under this protocol. Verify a matching test ran in the log. Isolate other test-runner containers because the wrapper cleans up matching containers.
 
 ## Documentation Structure
 
@@ -74,7 +69,7 @@ Training materials for the test framework:
 
 ## Test Results & Status
 
-- [test-results-summary.md](test-results-summary.md) - Latest test results
+- [test-results-summary.md](test-results-summary.md) - Historical test results
 - [tests_that_should_be_passing.md](tests_that_should_be_passing.md) - Expected passing tests
 
 ## Related Documentation

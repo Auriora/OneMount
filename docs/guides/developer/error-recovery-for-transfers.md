@@ -1,25 +1,19 @@
 # Error Recovery for Uploads and Downloads
 
-This document describes the comprehensive error recovery system implemented for file uploads and downloads in OneMount. The system provides automatic recovery from interruptions, network failures, and application crashes.
+A successful filesystem flush can precede remote completion. Transfer checkpoints support retries, but a failed upload can stop being tracked. Keep local edits until an independent cloud download confirms the expected contents.
 
 ## Overview
 
-The error recovery system includes:
-
-- **Checkpointing**: Progress is saved at chunk boundaries for both uploads and downloads
-- **Resumable Transfers**: Interrupted transfers can resume from the last successful checkpoint
-- **Persistent State**: Transfer state survives application restarts and crashes
-- **Automatic Retry**: Failed transfers are automatically retried with exponential backoff
-- **User Notifications**: Clear status updates for interrupted and recovered transfers
+The [upload manager](../../../internal/fs/upload_manager.go#L359) schedules sessions. The [upload session](../../../internal/fs/upload_session.go#L479) selects the transfer protocol and handles retries for individual chunks. See [user recovery steps](../user/troubleshooting-guide.md#emergency-recovery).
 
 ## Upload Recovery
 
 ### Features
 
-1. **Chunk-level Progress Tracking**: Large files (>4MB) are uploaded in 10MB chunks with progress saved after each successful chunk
-2. **Session Persistence**: Upload sessions are stored in the database and restored on application restart
-3. **Intelligent Recovery**: Failed uploads attempt to resume from the last successful chunk before falling back to full restart
-4. **Retry Logic**: Up to 5 retry attempts with exponential backoff for transient failures
+- Below 4 MiB the session uses a single upload. At 4 MiB and above it uses an upload session with chunks up to 10 MiB.
+- The [queue](../../../internal/fs/upload_manager.go#L632) uses a separate 100 MiB threshold for selecting disk streaming versus in-memory content.
+- For a failed session the manager increments its retry counter. A resumable checkpoint takes precedence while the counter is at most three. Otherwise the manager marks a permanent error at two or more and removes the session from tracking. A smaller counter permits a restart.
+- [Chunk retries](../../../internal/fs/upload_session.go#L654) allow up to five retries on transport errors or server errors. That limit does not apply to the entire session.
 
 ### Implementation Details
 
@@ -47,7 +41,7 @@ type UploadSession struct {
 2. **Failure Detection**: Network errors, server errors, and timeouts trigger recovery logic
 3. **Resume Attempt**: If possible, upload resumes from the next chunk after the last successful one
 4. **Fallback**: If resume fails, the upload restarts from the beginning
-5. **Persistence**: All state changes are saved to the database for crash recovery
+5. **Persistence** — Offline admission attempts a database write but [ignores its result](../../../internal/fs/upload_manager.go#L695). Verify recovery after process termination separately.
 
 ### Usage Example
 
@@ -107,7 +101,7 @@ type DownloadSession struct {
 
 ```go
 // Queue a download with automatic recovery
-session, err := downloadManager.QueueDownload(fileID)
+_, err := downloadManager.QueueDownload(fileID)
 if err != nil {
     return err
 }
@@ -135,10 +129,7 @@ The recovery system uses two database buckets:
 
 ### Upload Recovery Settings
 
-- **Chunk Size**: 10MB (configurable via `uploadChunkSize` constant)
-- **Max Retries**: 5 attempts before giving up
-- **Recovery Attempts**: Up to 3 resume attempts before full restart
-- **Large File Threshold**: 4MB (files larger than this use resumable uploads)
+The limits in [upload recovery](#upload-recovery) are code-level controls. The current [configuration](../../../cmd/common/config.go) does not define an `upload.maxRetries` YAML option.
 
 ### Download Recovery Settings
 
@@ -173,7 +164,7 @@ The system provides detailed logging for recovery operations:
 ```
 INFO  Resuming upload from last checkpoint: chunk=5, bytes=52428800
 WARN  Upload session failed, attempting recovery: attempts=2
-ERROR Upload session failed too many times, cancelling: retries=5
+ERROR Upload max retries exceeded - upload failed permanently.
 ```
 
 ### Status Updates
@@ -193,15 +184,4 @@ File status is updated throughout the recovery process:
 
 ## Testing
 
-The recovery system includes comprehensive tests:
-
-- Unit tests for recovery logic (`upload_recovery_test.go`)
-- Integration tests for end-to-end scenarios (`error_recovery_integration_test.go`)
-- Network interruption simulation tests
-- Crash recovery tests
-
-Run tests with:
-```bash
-go test ./internal/fs -run TestUT_UR  # Unit tests
-go test ./internal/fs -run TestIT_ER  # Integration tests
-```
+Follow the [Docker test workflow](../../4-testing/README.md). Check the expected bytes after interruption, retry exhaustion and remount. The [recovery package](../../specs/001-recovery-and-status/tasks.md) lists outstanding verification work.
