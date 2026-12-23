@@ -75,4 +75,4 @@ Follow the [Docker test protocol](../../guides/ai-agent/AGENT-RULE-Testing-Conve
 
 ## Open Questions
 
-**D001** — Which remote replacement operations support conditional publication for each account type? Record fixture results before enabling each path. Preserve both copies if unsupported.
+**D001 resolved** — [UC-FS-003](../../1-requirements/srs/4-use-cases.md#L57) and the [conflict policy](../../2-architecture/software-design-specification.md#L793) govern replacement. Keep the local name, preserve the remote version as a timestamped conflict copy, notify the user and retain both until resolution. Block unsafe replacement. B010 owns the remaining user workflow. B017 verifies conditional operations by account type before rollout.

@@ -63,7 +63,7 @@ Freeze the resource budget and workload before measuring. Constrain the test con
   - Property: CP-005
   - Files: `internal/fs/fs_integration_test.go`
   - Approach: Repeat editor saves, auth expiry, concurrent edits, throttling, abrupt exits and restarts. Stop qualification on first mismatch and preserve evidence.
-  - Acceptance: Exercise the release candidate for seven consecutive days with both earlier specs enabled. Zero lost acknowledged revisions, false confirmations, unexplained hangs or unbounded memory growth. Every injected fault ends in verified remote bytes or an explicit recoverable state.
+  - Acceptance: Exercise the release candidate for seven consecutive days with local save and recovery features enabled. Zero lost acknowledged revisions, false confirmations, unexplained hangs or unbounded memory growth. Every injected fault ends in verified remote bytes or an explicit recoverable state. For each supported account type, exercise live conditional replacement, concurrent edits, ambiguous responses and multi-chunk uploads through a mounted editor. Download independently and verify both versions on conflict. Block replacement where version checks are unsupported.
   - Evidence: Pending. Build ID, fault timeline, daily resource trends, independent downloads, rollback exercise and signed disposition.
 
 ## Review and promotion

@@ -30,7 +30,7 @@ Follow repository instructions and durable integrity requirements. Use the selec
 | Source | Role | Scope | Notes |
 |---|---|---|---|
 | `requirements.md` | Acceptance | B001–B006 | Includes OnlyOffice |
-| `design.md` | Save and replay contract | T001–T005 | D001 remains open |
+| `design.md` | Save and replay contract | T001–T005 | D001 resolved by UC-FS-003. B017 owns live tests. |
 | `tasks.md` | Execution evidence | T001–T007 | Review before rollout |
 
 ## Imported Sources

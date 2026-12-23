@@ -27,7 +27,7 @@ Reserve disk capacity across concurrent writers before staging and check actual 
 | Requirement 2 | AC1 | Serialize reservations and report capacity warnings. Inject real short writes and sync failures on a constrained test volume. | Reserved and available byte measurements plus export comparisons |
 | Requirement 3 | AC1 | Use separate container limits and capture sanitized OOM events, exit reason, restart count and edit markers. | Four victim and swap combinations plus a no-pressure control |
 | Requirement 4 | AC1 | Replace detached retries with bounded admission and ensure cancellation releases locks, credits and worker ownership. | Race-enabled stress report with worker counts, lock waits and timeout results |
-| Requirement 5 | AC1 | Repeat editor saves, auth expiry, concurrent edits, throttling, abrupt exits and restarts. Stop qualification on first mismatch and preserve evidence. | Build ID, fault timeline, daily resource trends, independent downloads, rollback exercise and signed disposition |
+| Requirement 5 | AC1 | Repeat editor saves, auth expiry, concurrent edits, throttling, abrupt exits and restarts. Check conditional replacement and independent conflict readback per account type. Stop qualification on first mismatch and preserve evidence. | Build ID, fault timeline, daily resource trends, independent downloads, rollback exercise and signed disposition |
 
 ## Low-Level Design
 
@@ -41,7 +41,7 @@ Profiling may start independently. T005 requires Specs 000 and 001 and reviewed 
 | CP-002 | Serialize reservations and report capacity warnings. Inject real short writes and sync failures on a constrained test volume. | T002 |
 | CP-003 | Use separate container limits and capture sanitized OOM events, exit reason, restart count and edit markers. | T003 |
 | CP-004 | Replace detached retries with bounded admission and ensure cancellation releases locks, credits and worker ownership. | T004 |
-| CP-005 | Repeat editor saves, auth expiry, concurrent edits, throttling, abrupt exits and restarts. Stop qualification on first mismatch and preserve evidence. | T005 |
+| CP-005 | Repeat editor saves, auth expiry, concurrent edits, throttling, abrupt exits and restarts. Check conditional replacement and independent conflict readback per account type. Stop qualification on first mismatch and preserve evidence. | T005 |
 
 ## Operational Considerations
 

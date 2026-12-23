@@ -48,13 +48,13 @@ Use the same account and revision fixtures as Spec 000. Test a read-only legacy 
   - Acceptance: Disconnect, return 401, 429 and 5xx, then restore credentials and connectivity. Auth expiry pauses only its account. Throttling honors server delay. A service error alone cannot mark all accounts offline. Reconnect preserves concurrent edits.
   - Evidence: Pending. Two-account reconnect and refresh tests with independent remote readback.
 
-- [ ] T004 Expose unsynced, failed and conflicting saves through desktop and persistent status
+- [ ] T004 Expose persistent save status and support conflict resolution
   - Depends on: T003
   - Requirement: Requirement 4, AC1
   - Property: CP-004
   - Files: `cmd/onemount/`, `internal/fs/dbus.go`, `internal/fs/file_status.go`, `internal/fs/file_status_types.go`
   - Approach: Persist status before signaling, deduplicate alerts and expose recovery actions to the owning user only.
-  - Acceptance: Fail an upload with and without a desktop bus. Failed, offline, pending, conflict and confirmed states are distinguishable after restart. Desktop users see an actionable warning and headless users can list, export and retry.
+  - Acceptance: Fail an upload with and without a desktop bus. Failed, offline, pending, conflict and confirmed states are distinguishable after restart. Desktop users see an actionable warning and headless users can list, export and retry. For UC-FS-003, keep the local name and create a durable timestamped remote conflict copy. Verify both versions after restart, notify the user and allow selection or manual merge before synchronization. On failure keep the conflict unresolved and visible.
   - Evidence: Pending. Status transition and notification transcript with absent bus and denied cross-account operation.
 
 - [ ] T005 Detect a stalled mount, preserve diagnostics and allow safe recovery

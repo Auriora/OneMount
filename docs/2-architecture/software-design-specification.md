@@ -790,7 +790,10 @@ ETags play a crucial role in conflict detection when files are modified both loc
 3. Delta sync detects ETag mismatch
 4. System identifies conflict: local changes + remote changes
 
-**Conflict Resolution**:
+**Required conflict resolution** under [UC-FS-003](../1-requirements/srs/4-use-cases.md#L57)
+
+Journalled saves currently stop publication on a detected conflict. The automatic timestamped conflict copy, notification and user choice remain [B010 work](../specs/001-recovery-and-status/tasks.md). Until verified, follow the [manual recovery procedure](../4-testing/manual-crash-recovery-testing.md#rollback-and-reconciliation). B017 must verify live replacement before rollout.
+
 - Local version preserved with original name
 - Remote version downloaded as conflict copy
 - Both versions available to user

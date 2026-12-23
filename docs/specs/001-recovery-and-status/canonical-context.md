@@ -37,7 +37,7 @@ Repository instructions and durable requirements govern this work. Current sourc
 
 | Spec path | Source path | Source revision or date | Status | Canonical scope | Promotion target |
 |---|---|---|---|---|---|
-| `design.md` | `docs/specs/000-save-integrity/design.md` | 2026-12-23 | adapted | Durable generation and replacement intents | `docs/2-architecture/software-design-specification.md` |
+| `design.md` | `docs/2-architecture/software-design-specification.md#document-save-journal` | 2026-12-23 | adapted | Durable generation and replacement intents | `docs/2-architecture/software-design-specification.md` |
 | `requirements.md` | `docs/backlog/sources.md` | 2026-12-23 | summarized | Failure hypotheses and verification scope | `docs/4-testing/manual-crash-recovery-testing.md` |
 
 ## Non-Canonical Background Sources

@@ -45,6 +45,6 @@ For a real incident, keep the mount disconnected during inspection. Use a compat
 | Graceful stop, forced unmount, repeat crash, reboot, interrupted delta sync or shutdown timeout | Stop only the disposable instance. Check pending records, restored names, metadata and byte comparisons after each restart. Record the actual timeout and transfer restart point. | B007–B011 |
 | Unreadable database, legacy uploads, incompatible build or failed migration | Restore from the intact backup and prove independent export. Stop on any unaccounted revision. | B008, B018 |
 | Low disk, swap pressure, worker stalls or hardware power loss | Use a disposable machine. Distinguish application, mount and host failure. Measure space, latency and unresolved saves. | B013–B017 |
-| Conditional remote replacement and concurrent clients | Verify the observed destination revision, both versions on conflict, ambiguous responses and final cloud bytes for each supported account type. | B017, decision D001 |
+| Conditional remote replacement and concurrent clients | Verify the observed destination revision, both versions on conflict, ambiguous responses and final cloud bytes for each supported account type. | B017, spec 000 D001 |
 
 Use the [backlog](../backlog/README.md) for ownership and the [roadmap](../roadmap/README.md) for release gates. Record the build, scenario, fault boundary, acknowledgement, restart result, independent byte comparisons, rollback outcome and any unverified conditions. See the [review record](../updates/2026-12-23-save-review.md) for the latest exercise.

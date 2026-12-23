@@ -73,7 +73,7 @@ As a document owner, I want OneMount to make its actual status visible when a qu
 
 #### Acceptance Criteria
 
-1. IF a queued operation changes state, THEN THE SYSTEM SHALL make its actual status visible. Failed, offline, pending, conflict and confirmed states are distinguishable after restart. Desktop users see an actionable warning and headless users can list, export and retry.
+1. IF a queued operation changes state, THEN THE SYSTEM SHALL make its actual status visible. Failed, offline, pending, conflict and confirmed states are distinguishable after restart. Desktop users see an actionable warning and headless users can list, export and retry. For UC-FS-003, keep the local name and create a durable timestamped remote conflict copy. Verify both versions after restart, notify the user and allow selection or manual merge before synchronization. On failure keep the conflict unresolved and visible.
 
 ### Requirement 5: Detect a stalled mount, preserve diagnostics and allow safe recovery
 

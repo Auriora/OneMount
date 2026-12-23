@@ -83,7 +83,7 @@ As a document owner, I want OneMount to demonstrate recovery throughout the soak
 
 #### Acceptance Criteria
 
-1. IF a release build undergoes qualification, THEN THE SYSTEM SHALL demonstrate recovery throughout the soak. Zero lost acknowledged revisions, false confirmations, unexplained hangs or unbounded memory growth. Every injected fault ends in verified remote bytes or an explicit recoverable state.
+1. IF a release build undergoes qualification, THEN THE SYSTEM SHALL demonstrate recovery throughout the soak. Zero lost acknowledged revisions, false confirmations, unexplained hangs or unbounded memory growth. Every injected fault ends in verified remote bytes or an explicit recoverable state. For each supported account type, exercise live conditional replacement, concurrent edits, ambiguous responses and multi-chunk uploads through a mounted editor. Download independently and verify both versions on conflict. Block replacement where version checks are unsupported.
 
 ## Correctness Properties
 

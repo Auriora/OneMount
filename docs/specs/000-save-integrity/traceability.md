@@ -60,8 +60,8 @@ T001–T005 have [Docker and mounted FUSE evidence](../../updates/2026-12-23-sav
 
 | Decision ID | Blocks | Affected Requirements | Affected Tasks | Resolution Needed |
 |---|---|---|---|---|
-| D001 | Production rollout | Requirement 4 | T004, T007 | B017 must verify conditional replacement on each supported account type before rollout. |
+| D001 | Policy resolved. Live verification blocks production rollout | Requirement 4 | T004, T007 | B017 must verify conditional replacement on each supported account type before rollout. |
 
 ## Maintenance Notes
 
-Update task and property mappings when scope changes. Record the D001 decision in [design](design.md#open-questions) and attach the resulting test evidence before release review.
+Update task and property mappings when scope changes. The [D001 policy](design.md#open-questions) is resolved. B017 requires live evidence before release review.

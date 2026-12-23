@@ -26,7 +26,7 @@ Expose generation-aware snapshots through existing status, xattrs and D-Bus plus
 | Requirement 1 | AC1 | Replace terminal cleanup with a durable failed state. Resume only against a matching session and generation. | Retry exhaustion, expired session and duplicate callback traces |
 | Requirement 2 | AC1 | Reconcile remote identity before replay and quarantine unverifiable or orphaned records without discarding data. | Two consecutive cold starts at each recovery boundary including legacy records |
 | Requirement 3 | AC1 | Separate transport, auth, throttling and permanent errors. Use bounded backoff and check the remote base version on resume. | Two-account reconnect and refresh tests with independent remote readback |
-| Requirement 4 | AC1 | Persist status before signaling, deduplicate alerts and expose recovery actions to the owning user only. | Status transition and notification transcript with absent bus and denied cross-account operation |
+| Requirement 4 | AC1 | Persist status before signaling, deduplicate alerts and expose recovery actions to the owning user only. | Verify both conflict copies after restart, notification without a bus and denied cross-account operation |
 | Requirement 5 | AC1 | Use monotonic progress timestamps, bounded probes, cancellation and a guarded restart with a diagnostic snapshot. | Blocked worker and idle control with elapsed times and remount readback |
 | Requirement 6 | AC1 | Keep separate retention metadata and quota, default history off and require explicit selection of account and revision. | Quota, restore, disabled-history and pending-data isolation cases |
 

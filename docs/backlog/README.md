@@ -21,7 +21,8 @@ B001–B006 are done for the [reviewed save scope](../updates/2026-12-23-save-re
 |---|---|
 | B007–B010 | Retry exhaustion, legacy transfer migration, interrupted conflict persistence, offline startup, export, incompatible binary rollback, authentication and visible pending state |
 | B013–B017 | Storage for snapshots and abandoned revisions, memory and swap pressure, lock latency, interruption and seven-day soak |
-| B017 | D001 live conditional replacement by account type, concurrent edits, ambiguous responses, multi-chunk publication and a continuous editor-to-cloud run |
+| B010 | Complete UC-FS-003 with durable timestamped remote copies, user notification, selection or manual merge and verification across restart |
+| B017 | Spec 000 D001 live conditional replacement by account type, concurrent edits, ambiguous responses, multi-chunk publication and a continuous editor-to-cloud run |
 | B018, B021, B024, B032 | Account isolation and sign-in, unfinished large-file serialization test, sensitive diagnostic handling and authentication alternatives |
 
 ## Items

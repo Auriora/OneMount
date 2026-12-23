@@ -20,7 +20,7 @@ T001–T005 cover local FUSE operations and a simulated service. T006 adds [Only
 | Automated tests for T001–T005 | yes | passed | Docker unit, race and mounted integration selections |
 | Editor save, close, reopen and copy | yes | passed | T006 DOCX and XLSX |
 | Live new-file upload and download | yes | passed | T006 on one personal test account |
-| Conditional remote replacement | yes | pending | D001 |
+| Conditional remote replacement | yes | pending | B017, release only |
 | Product documentation and rollback review | yes | passed | [T007 review](../../updates/2026-12-23-save-review.md) and same-build recovery |
 
 ## Validation Commands
@@ -58,7 +58,7 @@ T001–T005 cover local FUSE operations and a simulated service. T006 adds [Only
 
 ## Scope Reconciliation Before Closure
 
-Keep the package active for D001. The [T007 review](../../updates/2026-12-23-save-review.md) records all four documentation updates and routes remaining work to the [backlog](../../backlog/README.md#save-qualification). The [promotion map](canonical-context.md#promotion-map) lists the durable targets.
+D001 follows UC-FS-003. B010 and B017 carry the remaining implementation and qualification work. The [T007 review](../../updates/2026-12-23-save-review.md) records all four documentation updates and routes remaining work to the [backlog](../../backlog/README.md#save-qualification). The [promotion map](canonical-context.md#promotion-map) lists the durable targets.
 
 ## Evidence Log
 
@@ -70,7 +70,7 @@ Keep the package active for D001. The [T007 review](../../updates/2026-12-23-sav
 
 ## Residual Risks
 
-A service may handle a precondition differently from the fixture. Verify individual account types in D001. Pending replacements require extra disk space. R002 owns migration and binary rollback. R003 owns pressure, retention, soak and live account qualification.
+A service may handle a precondition differently from the fixture. Verify conditional replacement for each account type under B017. Pending replacements require extra disk space. R002 owns migration and binary rollback. R003 owns pressure, retention, soak and live account qualification.
 
 ## Ship Or Closure Risk
 
@@ -80,7 +80,7 @@ Risk remains high. Preserve the journal and cache together. Require human review
 
 - **Ready for promotion:** yes, all four local documentation targets updated
 - **Ready for release:** no
-- **Ready for closure:** no
+- **Ready for closure:** yes, local scope complete
 
 ## Related Artifacts
 
