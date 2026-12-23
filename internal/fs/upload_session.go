@@ -46,6 +46,8 @@ const (
 // For memory efficiency, large files (>100MB) use ContentPath to stream from disk
 // instead of loading the entire file into Data []byte.
 type UploadSession struct {
+	Generation         uint64 // immutable journal identity, never serialized into legacy queue
+	BaseETag           string
 	ID                 string    `json:"id"`
 	OldID              string    `json:"oldID"`
 	ParentID           string    `json:"parentID"`
@@ -387,10 +389,10 @@ func (u *UploadSession) uploadChunk(auth *graph.Auth, offset uint64) ([]byte, in
 
 	// how much of the file are we going to upload?
 	end := offset + uploadChunkSize
-	var reqChunkSize uint64
+
 	if end > u.Size {
 		end = u.Size
-		reqChunkSize = end - offset + 1
+
 	}
 	if offset > u.Size {
 		return nil, -1, errors.NewValidationError("offset cannot be larger than DriveItem size", nil)
@@ -419,7 +421,7 @@ func (u *UploadSession) uploadChunk(auth *graph.Auth, offset uint64) ([]byte, in
 		// Read only the chunk we need
 		chunkData := make([]byte, end-offset)
 		n, err := io.ReadFull(file, chunkData)
-		if err != nil && err != io.ErrUnexpectedEOF {
+		if err != nil {
 			return nil, -1, errors.Wrap(err, "failed to read chunk from content file")
 		}
 		chunkReader = bytes.NewReader(chunkData[:n])
@@ -435,7 +437,7 @@ func (u *UploadSession) uploadChunk(auth *graph.Auth, offset uint64) ([]byte, in
 		chunkReader,
 	)
 	// no Authorization header - it will throw a 401 if present
-	request.Header.Add("Content-Length", strconv.Itoa(int(reqChunkSize)))
+	request.Header.Add("Content-Length", strconv.FormatUint(end-offset, 10))
 	frags := fmt.Sprintf("bytes %d-%d/%d", offset, end-1, u.Size)
 	logging.Info().Str("id", u.ID).Msg("Uploading " + frags)
 	request.Header.Add("Content-Range", frags)
@@ -474,6 +476,18 @@ func (u *UploadSession) UploadWithContext(ctx context.Context, auth *graph.Auth,
 		// Continue with upload
 	}
 
+	var conditions []graph.Header
+	createPolicy := "replace"
+	if u.Generation != 0 {
+		createPolicy = "fail"
+		if isLocalID(u.ID) {
+			conditions = []graph.Header{graph.OnlyIfAbsent()}
+		} else if u.BaseETag != "" && u.BaseETag != "*" {
+			conditions = []graph.Header{graph.MatchRevision(u.BaseETag)}
+		} else {
+			return u.setState(uploadErrored, graph.ErrRevisionConflict)
+		}
+	}
 	var uploadPath string
 	var resp []byte
 	if u.Size < uploadLargeSize {
@@ -517,7 +531,7 @@ func (u *UploadSession) UploadWithContext(ctx context.Context, auth *graph.Auth,
 
 		// small files handled in this block - use context-aware version
 		var err error
-		resp, err = graph.PutWithContext(ctx, uploadPath, auth, dataReader)
+		resp, err = graph.PutWithContext(ctx, uploadPath, auth, dataReader, conditions...)
 		if err != nil {
 			// Check if the error was due to context cancellation
 			if ctx.Err() != nil {
@@ -546,7 +560,7 @@ func (u *UploadSession) UploadWithContext(ctx context.Context, auth *graph.Auth,
 				}
 				u.Unlock()
 
-				resp, err = graph.PutWithContext(ctx, uploadPath, auth, dataReader)
+				resp, err = graph.PutWithContext(ctx, uploadPath, auth, dataReader, conditions...)
 				// Check for context cancellation after retry
 				if err != nil && ctx.Err() != nil {
 					logging.Info().
@@ -587,12 +601,12 @@ func (u *UploadSession) UploadWithContext(ctx context.Context, auth *graph.Auth,
 				)
 			}
 			sessionPostData, _ := json.Marshal(UploadSessionPost{
-				ConflictBehavior: "replace",
+				ConflictBehavior: createPolicy,
 				FileSystemInfo: FileSystemInfo{
 					LastModifiedDateTime: u.ModTime,
 				},
 			})
-			resp, err := graph.Post(uploadPath, auth, bytes.NewReader(sessionPostData))
+			resp, err := graph.PostWithContext(ctx, uploadPath, auth, bytes.NewReader(sessionPostData), conditions...)
 			if err != nil {
 				return u.setState(uploadErrored, errors.Wrap(err, "failed to create upload session"))
 			}
@@ -758,6 +772,9 @@ func (u *UploadSession) UploadWithContext(ctx context.Context, auth *graph.Auth,
 				errors.Wrap(err, fmt.Sprintf("could not unmarshal response: %s", string(resp))),
 			)
 		}
+	}
+	if u.Generation != 0 && (remote.ID == "" || remote.ETag == "" || remote.Size != u.Size || remote.File == nil || remote.File.Hashes.QuickXorHash != u.QuickXORHash) {
+		return u.setState(uploadErrored, errors.New("remote revision was not verified"))
 	}
 	if remote.File == nil && remote.Size != u.Size {
 		// if we are absolutely pounding the microsoft API, a remote item may sometimes

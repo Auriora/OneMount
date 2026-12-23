@@ -15,7 +15,7 @@ Protect a writer from apparent success followed by stale content. Acknowledgemen
 
 ## High-Level Design
 
-Use an account-scoped stable item key independent of temporary Graph IDs. Serialize commits per item and lock replacement names in deterministic order. Track generation, parent, base ETag, length, checksum, immutable content path and operation state. Never hold inode locks across Graph requests. A write accepts bytes into staging. At fsync or dirty flush, sync content, publish under a unique name, sync its directory and commit the pending record in the durable metadata store before success. Preserve the first failure across handles. A failed operation must leave the last committed revision readable.
+Key each journal head by the original inode ID in the mount database and check its account at recovery. Store the remote ID separately until the current generation completes. A single mount mutex orders working-file mutations, snapshot publication, replacement and completion. Each upload streams outside the mutex. Large local copies can delay unrelated writers. Track generation, parent, base ETag, length, checksum, immutable content path and operation state. Never hold inode locks across Graph requests. A write accepts bytes into staging. At fsync or dirty flush, sync content, publish under a unique name, sync its directory and commit the pending record in the durable metadata store before success. Preserve the first failure across handles. A failed operation must leave the last committed revision readable.
 
 Workers claim a specific generation. Publish only verified content, compare the completion generation with the current head in one transaction and queue any successor. Use a recoverable replacement intent with old and staged IDs. Commit the local name switch atomically. For remote replacement, condition on the destination version, verify the new object and retain the prior recovery copy until confirmation. Where conditional replacement is unavailable, preserve both and surface a conflict. Never schedule an unconditional delete before replacement. Reconcile ambiguous outcomes by reading remote identity and content before retry.
 
@@ -38,7 +38,15 @@ Release the inode write lock before looking up the path or deriving status. A ca
 
 ## Low-Level Design
 
-Begin with a failing FUSE test. Keep test inputs independent of the production mount. Make commit idempotent for duplicate flushes on the same handle. After local commit the journal itself is the queue of record. A failed worker wake-up leaves the revision pending. Only failures before durable admission fail the save. Track a short write by reporting the actual byte count and preserve the error for sync. Test zero-length truncation and replacement across directories.
+Begin with a failing FUSE test. Keep test inputs independent of the production mount. Make commit idempotent for duplicate flushes on the same handle. After local commit the journal itself is the queue of record. A failed worker wake-up leaves the revision pending. Only failures before durable admission fail the save. Return EIO for an unexplained short write and preserve the error for sync. Test zero-length truncation and replacement across directories.
+
+### Journal and replay
+
+Each staged revision is a private file in `saved-revisions` next to the mount database. Sync the file, link it under a unique name, sync the directory and write its description and generation to the synchronous bbolt bucket `save-heads-v1`. Repeated syncs without another edit reuse the head. Recover before starting transfer workers. Verify size and QuickXORHash before restoring a working copy. A divergent working file is retained separately. Unreferenced files never authorize an upload.
+
+A file replacement commits the new name, source, destination and recovery copy in one head. Directory moves use the existing mutation queue. Conditional requests use the observed ETag or require an absent destination. A worker can advance the base revision of a newer save. Only completion of the current generation can clear its head. A conflicting delta or rejected precondition freezes publication, retains local bytes and leaves the other client's version in OneDrive. A deletion leaves the local copy available. Unlink of a pending head returns EBUSY to prevent resurrection on replay.
+
+See the [implementation evidence](../../updates/2026-12-23-save-integrity.md#verification) for the limits of the fixture tests.
 
 ## Correctness Property Coverage
 
@@ -53,7 +61,7 @@ Begin with a failing FUSE test. Keep test inputs independent of the production m
 
 ## Operational Considerations
 
-Version the journal. Migrate legacy pending uploads by copying and verifying content before switching the index. Keep unreadable sessions quarantined and visible. Refuse a writable downgrade while pending records cannot be represented. Export first and retain the original store.
+The new journal supersedes same-ID legacy checkpoints on commit. Before rollout, migrate other legacy pending uploads by copying and verifying content before switching the index. Keep unreadable sessions quarantined and visible. Refuse a writable downgrade while pending records cannot be represented. Export first and retain the original store.
 
 Restrict recovery data to the owning account. Never log document contents, tokens, paths or account identifiers. Use disposable test accounts. Review storage, access boundaries, fault coverage and recovery instructions before promotion.
 

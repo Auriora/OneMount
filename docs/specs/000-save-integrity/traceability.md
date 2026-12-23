@@ -11,7 +11,7 @@ last_reviewed: 2026-12-23
 
 ## Task To Context Matrix
 
-Coverage describes allocation to design, tasks and verification only. T001 has partial evidence for [flush and status publication](design.md#flush-and-status-publication). Other tasks await execution. See [requirements](requirements.md), [design](design.md) and [tasks](tasks.md). Each property is scoped to this package.
+T001–T005 have [Docker and mounted FUSE evidence](../../updates/2026-12-23-save-integrity.md#verification). T006 and T007 remain open. Coverage state describes allocation. See [requirements](requirements.md), [design](design.md) and [tasks](tasks.md). Each property is scoped to this package.
 
 | Task ID | Requirements | Acceptance Criteria | Design Sections | Change Impact | Verification | Durable Targets | Open Decisions |
 |---|---|---|---|---|---|---|---|
@@ -38,11 +38,11 @@ Coverage describes allocation to design, tasks and verification only. T001 has p
 
 | Property | Requirements | Design Sections | Tasks | Tests Or Verification | Residual Risk |
 |---|---|---|---|---|---|
-| CP-001 | Requirement 1 | design.md#requirement-coverage | T001 | Fault table with application return codes, dirty state and previous bytes | [Partial evidence](../../updates/2026-12-23-flush-errors.md#verification) |
-| CP-002 | Requirement 2 | design.md#requirement-coverage | T002 | Crash matrix with restart readback and injected database errors | Pending execution |
-| CP-003 | Requirement 3 | design.md#requirement-coverage | T003 | Ordered and reversed completion traces including edits during streaming | Pending execution |
-| CP-004 | Requirement 4 | design.md#requirement-coverage | T004 | Fault matrix covering overwrite, offline rename, restart and ambiguous remote success | Pending execution |
-| CP-005 | Requirement 5 | design.md#requirement-coverage | T005 | Two-client edit and delete cases with independent byte comparisons | Pending execution |
+| CP-001 | Requirement 1 | design.md#requirement-coverage | T001 | Fault table with application return codes, dirty state and previous bytes | [Fixture evidence](../../updates/2026-12-23-save-integrity.md#verification) |
+| CP-002 | Requirement 2 | design.md#requirement-coverage | T002 | Crash matrix with restart readback and injected database errors | [Fixture evidence](../../updates/2026-12-23-save-integrity.md#verification) |
+| CP-003 | Requirement 3 | design.md#requirement-coverage | T003 | Ordered and reversed completion traces including edits during streaming | [Fixture evidence](../../updates/2026-12-23-save-integrity.md#verification) |
+| CP-004 | Requirement 4 | design.md#requirement-coverage | T004 | Fault matrix covering overwrite, offline rename, restart and ambiguous remote success | [Fixture evidence](../../updates/2026-12-23-save-integrity.md#verification) |
+| CP-005 | Requirement 5 | design.md#requirement-coverage | T005 | Two-client edit and delete cases with independent byte comparisons | [Fixture evidence](../../updates/2026-12-23-save-integrity.md#verification) |
 | CP-006 | Requirement 6 | design.md#requirement-coverage | T006 | Original and edited fixture comparisons, observed editor version and save sequence | Pending execution |
 
 ## Design To Implementation Matrix
@@ -50,17 +50,17 @@ Coverage describes allocation to design, tasks and verification only. T001 has p
 | Design Section | Requirements | Tasks | Interfaces Or Files | Verification | Coverage State | Residual Destination |
 |---|---|---|---|---|---|---|
 | design.md#requirement-coverage | Requirement 1 | T001 | internal/fs/file_operations.go, internal/fs/content_cache.go | Fault table with application return codes, dirty state and previous bytes | complete | none |
-| design.md#requirement-coverage | Requirement 2 | T002 | internal/fs/file_operations.go, internal/fs/upload_manager.go | Crash matrix with restart readback and injected database errors | complete | none |
-| design.md#requirement-coverage | Requirement 3 | T003 | internal/fs/upload_manager.go, internal/fs/upload_session.go | Ordered and reversed completion traces including edits during streaming | complete | none |
-| design.md#requirement-coverage | Requirement 4 | T004 | internal/fs/metadata_operations.go, internal/fs/mutation_queue.go | Fault matrix covering overwrite, offline rename, restart and ambiguous remote success | complete | none |
-| design.md#requirement-coverage | Requirement 5 | T005 | internal/fs/file_operations.go, internal/fs/delta.go, internal/fs/cache.go | Two-client edit and delete cases with independent byte comparisons | complete | none |
+| design.md#requirement-coverage | Requirement 2 | T002 | internal/fs/file_operations.go, internal/fs/upload_manager.go, internal/fs/save_journal.go | Crash matrix with restart readback and injected database errors | complete | none |
+| design.md#requirement-coverage | Requirement 3 | T003 | internal/fs/upload_manager.go, internal/fs/upload_session.go, internal/fs/save_worker.go | Ordered and reversed completion traces including edits during streaming | complete | none |
+| design.md#requirement-coverage | Requirement 4 | T004 | internal/fs/metadata_operations.go, internal/fs/mutation_queue.go, internal/fs/save_rename.go | Fault matrix covering overwrite, offline rename, restart and ambiguous remote success | complete | none |
+| design.md#requirement-coverage | Requirement 5 | T005 | internal/fs/file_operations.go, internal/fs/delta.go, internal/fs/cache.go, internal/fs/save_protection.go | Two-client edit and delete cases with independent byte comparisons | complete | none |
 | design.md#requirement-coverage | Requirement 6 | T006 | internal/fs/fs_integration_test.go, internal/fs/upload_manager_test.go | Original and edited fixture comparisons, observed editor version and save sequence | complete | none |
 
 ## Open Decision Impact
 
 | Decision ID | Blocks | Affected Requirements | Affected Tasks | Resolution Needed |
 |---|---|---|---|---|
-| D001 | Production rollout | Requirement 4 | T004, T007 | W |
+| D001 | Production rollout | Requirement 4 | T004, T007 | Verify conditional replacement on each supported account type. |
 
 ## Maintenance Notes
 

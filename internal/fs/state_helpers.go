@@ -12,6 +12,9 @@ func (f *Filesystem) markDirtyLocalState(id string) {
 
 // markHydratedState marks an entry as hydrated (e.g., post-hydration) and clears pending-remote markers.
 func (f *Filesystem) markHydratedState(id string) {
+	if f.protectedSave(id) {
+		return
+	}
 	if id == "" {
 		return
 	}
@@ -25,6 +28,9 @@ func (f *Filesystem) markHydratedState(id string) {
 
 // markCleanLocalState clears local-dirty flags after upload/reconcile and transitions to HYDRATED.
 func (f *Filesystem) markCleanLocalState(id string) {
+	if f.pendingSave(id) != nil {
+		return
+	}
 	if id == "" {
 		return
 	}

@@ -7,6 +7,7 @@ import "github.com/hanwen/go-fuse/v2/fuse"
 // code never sets these hooks; they are only used in unit/integration tests to
 // simulate error scenarios that would be difficult to reproduce deterministically.
 type FilesystemTestHooks struct {
+	SaveBoundary func(string) error
 	// OpenHook, when set, can short-circuit Filesystem.Open. Returning handled=false
 	// allows the normal implementation to run.
 	OpenHook func(fs *Filesystem, in *fuse.OpenIn, out *fuse.OpenOut) (status fuse.Status, handled bool)

@@ -3,6 +3,7 @@ package fs
 import (
 	"math"
 	"path/filepath"
+	"syscall"
 	"time"
 
 	"github.com/auriora/onemount/internal/logging"
@@ -176,17 +177,16 @@ func (f *Filesystem) SetAttr(_ <-chan struct{}, in *fuse.SetAttrIn, out *fuse.At
 			Uint64("oldSize", i.DriveItem.Size).
 			Uint64("newSize", size).
 			Msg("")
-		if i.IsVirtual() {
+		if i.virtual {
+			i.mu.Unlock()
 			if err := i.TruncateVirtualContent(size); err != nil {
-				i.mu.Unlock()
 				logging.LogError(err, "Failed to truncate virtual file",
 					logging.FieldOperation, "SetAttr.truncate",
 					logging.FieldID, i.DriveItem.ID,
 					logging.FieldPath, path)
 				return fuse.EIO
 			}
-			i.DriveItem.Size = size
-			i.mu.Unlock()
+
 			out.Attr = i.makeAttr()
 			out.SetTimeout(timeout)
 			return fuse.OK
@@ -200,6 +200,9 @@ func (f *Filesystem) SetAttr(_ <-chan struct{}, in *fuse.SetAttrIn, out *fuse.At
 	i.mu.Unlock()
 
 	if doTruncate {
+		f.saveMu.Lock()
+		defer f.saveMu.Unlock()
+		inodeID = i.ID()
 		fd, err := f.content.Open(inodeID)
 		if err != nil {
 			logging.LogError(err, "Failed to open file for truncation",
@@ -221,6 +224,11 @@ func (f *Filesystem) SetAttr(_ <-chan struct{}, in *fuse.SetAttrIn, out *fuse.At
 		// Update metadata with a short lock hold.
 		i.mu.Lock()
 		i.DriveItem.Size = truncateSize
+		i.hasChanges = true
+		i.editVersion++
+		if truncateSize == 0 {
+			i.writeFailure = 0
+		}
 		i.mu.Unlock()
 		f.markDirtyLocalState(inodeID)
 	}
@@ -272,33 +280,17 @@ func (f *Filesystem) Rename(_ <-chan struct{}, in *fuse.RenameIn, name string, n
 		Uint64("dstNodeID", in.Newdir).
 		Msg("")
 
-	remoteID := ""
-	if !isLocalID(id) {
-		var err error
-		remoteID, err = f.remoteID(inode)
-		if err != nil {
-			logging.LogError(err, "Failed to obtain remote ID for rename operation",
-				logging.FieldOperation, "Rename",
-				logging.FieldPath, path,
-				"dest", dest,
-				logging.FieldID, id)
-			return fuse.EREMOTEIO
-		}
+	existing, lookupErr := f.GetChild(newParentID, newName, f.auth)
+	if lookupErr != nil && lookupErr.Error() != "child does not exist" {
+		return fuse.EIO
 	}
-
-	// Check if there's already a file with the same name (case-insensitive) at the destination
-	existingChild, _ := f.GetChild(newParentID, newName, f.auth)
-	if existingChild != nil && existingChild.ID() != id {
-		ctx.Info().
-			Str("existingID", existingChild.ID()).
-			Str("newName", newName).
-			Msg("Found existing file with same name at destination, removing local entry")
-		conflictID := existingChild.ID()
-		f.DeleteID(conflictID)
-		if !isLocalID(conflictID) && !f.IsOffline() {
-			f.queueRemoteDelete(conflictID)
-		}
+	if !inode.IsDir() {
+		return f.renameFile(inode, newParentItem, existing, newName, in.Flags)
 	}
+	if existing != nil && existing.ID() != id {
+		return fuse.Status(syscall.ENOTEMPTY)
+	}
+	remoteID := id
 
 	if err := f.MovePath(oldParentID, newParentID, name, newName, f.auth); err != nil {
 		logging.LogError(err, "Failed to rename local item",
@@ -324,6 +316,7 @@ func (f *Filesystem) Rename(_ <-chan struct{}, in *fuse.RenameIn, name string, n
 		}
 		if err := f.TrackOfflineChange(change); err != nil {
 			logging.Warn().Err(err).Msg("Failed to record offline rename change")
+			return fuse.EIO
 		}
 		return fuse.OK
 	}

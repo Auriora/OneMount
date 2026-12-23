@@ -231,9 +231,8 @@ func (l *LoopbackCache) Move(oldID string, newID string) error {
 		return err
 	}
 
-	// Remove destination file if it exists to avoid "file exists" errors
-	// Ignore any errors from this operation
-	_ = os.Remove(l.contentPath(newID))
+	// Rename replaces the old destination atomically on Linux. An explicit
+	// unlink would discard it even if the move subsequently failed.
 
 	// Perform the rename operation
 	renameErr := os.Rename(l.contentPath(oldID), l.contentPath(newID))
@@ -364,7 +363,7 @@ func (l *LoopbackCache) CleanupCache(expirationDays int) (int, error) {
 			id := filepath.Base(path)
 
 			// Check if the file is currently open
-			if l.IsOpen(id) {
+			if l.IsOpen(id) || (l.evictionGuard != nil && !l.evictionGuard(id)) {
 				// Skip files that are currently open
 				return nil
 			}

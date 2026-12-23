@@ -1,0 +1,143 @@
+package fs
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/auriora/onemount/internal/graph"
+	"github.com/auriora/onemount/internal/metadata"
+	bolt "go.etcd.io/bbolt"
+)
+
+// The dirty interval starts before the first fsync. Pending replacements
+// also protect the destination ID until remote acknowledgement.
+func (f *Filesystem) protectedSave(id string) bool {
+	if r := f.pendingSave(id); r != nil && r.Snapshot != "" {
+		return true
+	}
+	if v, ok := f.metadata.Load(id); ok && v.(*Inode).HasChanges() {
+		return true
+	}
+	return false
+}
+
+func (f *Filesystem) saveForRemote(id string) *saveRevision {
+	if r := f.pendingSave(id); r != nil {
+		return r
+	}
+	var match *saveRevision
+	f.saveHeads.Range(func(_, v any) bool {
+		r := v.(*saveRevision)
+		if r.Entry.RemoteID == id || (r.Move != nil && r.Move.ReplacedID == id) {
+			match = r
+			return false
+		}
+		return true
+	})
+	return match
+}
+
+// A conflicting cloud item remains independently accessible in OneDrive.
+// Freeze automatic publication, including after restart. Never adopt the
+// conflicting ETag as permission to overwrite that version.
+func (f *Filesystem) blockSave(id, reason string) error {
+	f.MarkFileConflict(id, reason)
+	r := f.pendingSave(id)
+	if r == nil {
+		f.saveConflicts.Store(id, reason)
+		return nil
+	}
+	if r.Conflict != "" {
+		return nil
+	}
+	next := *r
+	next.Conflict = reason
+	next.Entry.State = metadata.ItemStateConflict
+	data, err := json.Marshal(next)
+	if err != nil {
+		return err
+	}
+	f.saveHeads.Store(id, &next)
+	return f.db.Update(func(tx *bolt.Tx) error {
+		b := tx.Bucket(saveBucket)
+		if b == nil {
+			return fmt.Errorf("missing save journal")
+		}
+		return b.Put([]byte(id), data)
+	})
+}
+
+func (f *Filesystem) protectDelta(d *graph.DriveItem) (bool, error) {
+	id := d.ID
+	r := f.saveForRemote(id)
+	var base, hash string
+	if r != nil {
+		id, base, hash = r.Entry.ID, r.Entry.ETag, r.Entry.ContentHash
+	} else if f.protectedSave(id) {
+		node := f.GetID(id)
+		node.mu.RLock()
+		base = node.DriveItem.ETag
+		node.mu.RUnlock()
+	} else {
+		return false, nil
+	}
+	if d.Deleted != nil {
+		return true, f.blockSave(id, "Remote item deleted. Local edits retained.")
+	}
+	if d.ETag == "" || d.ETag == base {
+		return true, nil
+	}
+	if d.File != nil && hash != "" && d.File.Hashes.QuickXorHash == hash {
+		return true, nil
+	}
+	if f.activeSaves[id] != nil {
+		// A delta can report our own in-flight predecessor before its response.
+		if d.File != nil && d.File.Hashes.QuickXorHash == f.activeSaves[id].QuickXORHash {
+			return true, nil
+		}
+	}
+	return true, f.blockSave(id, "Remote revision changed. Both versions retained.")
+}
+
+func (f *Filesystem) restoreStatus(r *saveRevision) {
+	if r.Conflict != "" {
+		f.MarkFileConflict(r.Entry.ID, r.Conflict)
+		return
+	}
+	f.SetFileStatus(r.Entry.ID, FileStatusInfo{Status: StatusLocalModified, Timestamp: time.Now()})
+}
+
+// Repair a missing working file only when the journal still describes the
+// latest edit. Never manufacture an empty document on a dirty cache miss.
+func (f *Filesystem) ensureSavedContent(inode *Inode) error {
+	id := inode.ID()
+	if f.content.HasContent(id) {
+		return nil
+	}
+	r := f.pendingSave(id)
+	if r == nil && isLocalID(id) && inode.editVersion == 0 && inode.Size() == 0 {
+		_, err := f.content.Open(id)
+		return err
+	}
+	if r == nil || inode.editVersion != r.Edit || r.Snapshot == "" {
+		return fmt.Errorf("unsaved working file is missing")
+	}
+	tmp, hash, size, err := f.streamCopy(filepath.Join(f.saveDir(), r.Snapshot), f.content.directory, false)
+	if err != nil {
+		return err
+	}
+	path := f.content.contentPath(tmp)
+	defer os.Remove(path)
+	if hash != r.Entry.ContentHash || size != r.Entry.Size {
+		return fmt.Errorf("damaged save snapshot")
+	}
+	return os.Rename(path, f.content.contentPath(id))
+}
+
+func isRevisionConflict(err error) bool {
+	return errors.Is(err, graph.ErrRevisionConflict)
+}

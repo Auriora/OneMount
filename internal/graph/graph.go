@@ -132,6 +132,12 @@ type Header struct {
 	key, value string
 }
 
+// MatchRevision restricts a write to the observed remote item version.
+func MatchRevision(tag string) Header { return Header{"If-Match", tag} }
+
+// OnlyIfAbsent prevents creating a new file over an existing document.
+func OnlyIfAbsent() Header { return Header{"If-None-Match", "*"} }
+
 // Request performs an authenticated request to Microsoft Graph
 func Request(resource string, auth *Auth, method string, content io.Reader, headers ...Header) ([]byte, error) {
 	return RequestWithContext(context.Background(), resource, auth, method, content, headers...)
@@ -211,6 +217,9 @@ func executeRequest(ctx context.Context, request *http.Request, auth *Auth, logC
 	}
 
 	// Handle error responses
+	if conditionalWrite(request) && (response.StatusCode == http.StatusConflict || response.StatusCode == http.StatusPreconditionFailed || response.StatusCode == http.StatusNotFound) {
+		return nil, ErrRevisionConflict
+	}
 	if response.StatusCode >= 400 {
 		// something was wrong with the request
 		logging.LogDebugWithContext(logCtx, "Request failed with error status code")
@@ -306,7 +315,7 @@ func RequestWithContextAndCallback(ctx context.Context, resource string, auth *A
 		request.Header.Add("Content-Type", "text/plain")
 	}
 	for _, header := range headers {
-		request.Header.Add(header.key, header.value)
+		request.Header.Set(header.key, header.value)
 	}
 
 	// Update log context with URL
@@ -314,6 +323,12 @@ func RequestWithContextAndCallback(ctx context.Context, resource string, auth *A
 
 	logging.LogDebugWithContext(logCtx, "Starting network request with context")
 
+	// Retrying a consumed reader could send an empty document. A durable
+	// worker opens a new immutable stream on each subsequent attempt.
+	if conditionalWrite(request) {
+		callback(executeRequest(ctx, request, auth, logCtx))
+		return
+	}
 	// Create a retry config with appropriate settings for Graph API
 	retryConfig := retry.Config{
 		MaxRetries:   5,                // Increase from default 3 to 5 for better handling of rate limits
@@ -909,4 +924,15 @@ func (nsm *NetworkStateMonitor) IsMonitoring() bool {
 	nsm.mutex.RLock()
 	defer nsm.mutex.RUnlock()
 	return nsm.monitoring
+}
+
+// ErrRevisionConflict means a conditional mutation no longer matches the remote item.
+var ErrRevisionConflict = errors.New("remote revision conflict")
+
+func conditionalWrite(req *http.Request) bool {
+	if req.Method == http.MethodGet || req.Method == http.MethodHead {
+		return false
+	}
+	tag := req.Header.Get("If-Match")
+	return (tag != "" && tag != "*") || req.Header.Get("If-None-Match") == "*"
 }

@@ -2,6 +2,7 @@ package fs
 
 import (
 	"context"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -66,7 +67,7 @@ func (f *Filesystem) Mknod(_ <-chan struct{}, in *fuse.MknodIn, name string, out
 	out.SetAttrTimeout(timeout)
 	out.SetEntryTimeout(timeout)
 	if f.IsOffline() || isLocalID(inode.ID()) {
-		f.markDirtyLocalState(inode.ID())
+		f.markPendingUpload(inode.ID())
 	} else {
 		f.markHydratedState(inode.ID())
 	}
@@ -116,13 +117,24 @@ func (f *Filesystem) Create(cancel <-chan struct{}, in *fuse.CreateIn, name stri
 			Str("mode", Octal(in.Mode))
 		logger.Msg("Child inode already exists, truncating.")
 
-		if err := f.content.Delete(child.ID()); err != nil {
-			logging.Error().Err(err).Str("id", child.ID()).Msg("Failed to delete existing file content")
+		f.saveMu.Lock()
+		defer f.saveMu.Unlock()
+		if err := f.content.Close(child.ID()); err != nil {
+			return cacheErrorStatus(err)
+		}
+		if err := os.Truncate(f.content.contentPath(child.ID()), 0); err != nil && !os.IsNotExist(err) {
+			return cacheErrorStatus(err)
 		}
 		if _, err := f.content.Open(child.ID()); err != nil {
-			logging.Error().Err(err).Str("id", child.ID()).Msg("Failed to open file for writing")
+			return cacheErrorStatus(err)
 		}
+		child.mu.Lock()
 		child.DriveItem.Size = 0
+		child.writeFailure = 0
+		child.editVersion++
+		child.mu.Unlock()
+		out.NodeId = child.NodeID()
+		out.Attr = child.makeAttr()
 		f.markPendingUpload(child.ID())
 		return fuse.OK
 	}
@@ -248,6 +260,16 @@ func (f *Filesystem) Open(cancel <-chan struct{}, in *fuse.OpenIn, out *fuse.Ope
 			Msg("Opening file")
 	}
 
+	f.saveMu.Lock()
+	if f.protectedSave(inode.ID()) {
+		err := f.ensureSavedContent(inode)
+		f.saveMu.Unlock()
+		if err != nil {
+			return fuse.EIO
+		}
+		return fuse.OK
+	}
+	f.saveMu.Unlock()
 	// Lock ordering: inode.mu only (no filesystem lock needed)
 	// Content cache operations use internal locks.
 	// See docs/guides/developer/concurrency-guidelines.md for lock ordering policy.
@@ -266,7 +288,7 @@ func (f *Filesystem) Open(cancel <-chan struct{}, in *fuse.OpenIn, out *fuse.Ope
 		return fuse.EIO
 	}
 
-	if isLocalID(id) {
+	if head := f.pendingSave(id); isLocalID(id) || inode.hasChanges || (head != nil && head.Snapshot != "") {
 		// just use whatever's present if we're the only ones who have it
 		inode.mu.Unlock()
 		return fuse.OK
@@ -395,7 +417,13 @@ func (f *Filesystem) Unlink(_ <-chan struct{}, in *fuse.InHeader, name string) f
 		return fuse.ENOENT
 	}
 
+	f.saveMu.Lock()
+	defer f.saveMu.Unlock()
 	id := child.ID()
+	if f.pendingSave(id) != nil {
+		// Deleting only the cache would resurrect the file on replay.
+		return fuse.Status(syscall.EBUSY)
+	}
 	path := child.Path()
 	ctx := logging.DefaultLogger.With().
 		Str("op", "Unlink").
@@ -475,6 +503,8 @@ func (f *Filesystem) Read(cancel <-chan struct{}, in *fuse.ReadIn, buf []byte) (
 		}
 	}
 
+	f.saveMu.Lock()
+	defer f.saveMu.Unlock()
 	// Regular file read
 	inode := f.GetNodeID(in.NodeId)
 	if inode == nil {
@@ -504,7 +534,23 @@ func (f *Filesystem) Read(cancel <-chan struct{}, in *fuse.ReadIn, buf []byte) (
 		return result, fuse.OK
 	}
 
-	// Create a context for this operation with request ID, user ID, and path
+	if f.protectedSave(id) {
+		if err := f.ensureSavedContent(inode); err != nil {
+			return fuse.ReadResultData(nil), fuse.EIO
+		}
+		// A shared cache descriptor can be closed by another handle before
+		// the kernel consumes a splice result. Return owned bytes instead.
+		fd, err := os.Open(f.content.contentPath(id))
+		if err != nil {
+			return fuse.ReadResultData(nil), cacheErrorStatus(err)
+		}
+		defer fd.Close()
+		n, err := fd.ReadAt(buf[:min(int64(len(buf)), int64(in.Size))], int64(in.Offset))
+		if err != nil && err != io.EOF {
+			return fuse.ReadResultData(nil), cacheErrorStatus(err)
+		}
+		return fuse.ReadResultData(buf[:n]), fuse.OK
+	}
 	logCtx := logging.NewLogContextWithRequestAndUserID("file_read").
 		WithPath(path)
 
@@ -598,7 +644,20 @@ func (f *Filesystem) Write(cancel <-chan struct{}, in *fuse.WriteIn, data []byte
 		return uint32(written), fuse.OK
 	}
 
-	// Create a context for this operation with request ID, user ID, and path
+	f.saveMu.Lock()
+	defer f.saveMu.Unlock()
+	id = inode.ID()
+	fail := func(n uint32, status fuse.Status) (uint32, fuse.Status) {
+		if inode.writeFailure == 0 {
+			inode.writeFailure = uint32(status)
+		}
+		if n > 0 {
+			inode.SetHasChanges(true)
+			inode.editVersion++
+			f.markDirtyLocalState(id)
+		}
+		return n, status
+	}
 	logCtx := logging.NewLogContextWithRequestAndUserID("file_write").
 		WithPath(path)
 
@@ -609,6 +668,12 @@ func (f *Filesystem) Write(cancel <-chan struct{}, in *fuse.WriteIn, data []byte
 			defer func() {
 				logging.LogMethodExit(methodName, time.Since(startTime), bytes, int32(status))
 			}()
+			if status != fuse.OK {
+				return fail(bytes, status)
+			}
+			if int(bytes) != len(data) {
+				return fail(bytes, fuse.EIO)
+			}
 			return bytes, status
 		}
 	}
@@ -646,37 +711,30 @@ func (f *Filesystem) Write(cancel <-chan struct{}, in *fuse.WriteIn, data []byte
 			Msg("Large write operation detected - this may take some time")
 	}
 
+	if f.protectedSave(id) {
+		if err := f.ensureSavedContent(inode); err != nil {
+			return fail(0, cacheErrorStatus(err))
+		}
+	}
 	fd, err := f.content.Open(id)
 	if err != nil {
-		logging.LogErrorWithContext(err, logCtx, "Cache Open() failed",
-			logging.FieldOperation, "file_write",
-			logging.FieldID, id,
-			logging.FieldPath, path)
-		defer func() {
-			logging.LogMethodExit(methodName, time.Since(startTime), uint32(0), int32(fuse.EIO))
-		}()
-		return 0, fuse.EIO
+		return fail(0, cacheErrorStatus(err))
 	}
 
 	inode.mu.Lock()
 	n, err := fd.WriteAt(data, int64(offset))
+	if err != nil || n != len(data) {
+		inode.mu.Unlock()
+		return fail(uint32(n), cacheErrorStatus(err))
+	}
+	st, err := fd.Stat()
 	if err != nil {
 		inode.mu.Unlock()
-		logging.LogErrorWithContext(err, logCtx, "Error during write",
-			logging.FieldOperation, "file_write",
-			logging.FieldID, id,
-			logging.FieldPath, path,
-			logging.FieldOffset, offset,
-			logging.FieldSize, nWrite)
-		defer func() {
-			logging.LogMethodExit(methodName, time.Since(startTime), uint32(n), int32(fuse.EIO))
-		}()
-		return uint32(n), fuse.EIO
+		return fail(uint32(n), cacheErrorStatus(err))
 	}
-
-	st, _ := fd.Stat()
 	inode.DriveItem.Size = uint64(st.Size())
 	inode.hasChanges = true
+	inode.editVersion++
 	inode.mu.Unlock()
 	f.transitionItemState(id, metadata.ItemStateDirtyLocal)
 
@@ -689,7 +747,7 @@ func (f *Filesystem) Write(cancel <-chan struct{}, in *fuse.WriteIn, data []byte
 	if logging.IsDebugEnabled() {
 		logger.Debug().
 			Int("bytesWritten", n).
-			Uint64("newSize", inode.DriveItem.Size).
+			Uint64("newSize", uint64(st.Size())).
 			Msg("File write completed successfully")
 	}
 
@@ -711,9 +769,18 @@ func cacheErrorStatus(err error) fuse.Status {
 // Fsync is a signal to ensure writes to the Inode are flushed to stable
 // storage. This method is used to trigger uploads of file content.
 func (f *Filesystem) Fsync(_ <-chan struct{}, in *fuse.FsyncIn) fuse.Status {
+	f.saveMu.Lock()
+	defer f.saveMu.Unlock()
+	return f.syncLocked(in)
+}
+
+func (f *Filesystem) syncLocked(in *fuse.FsyncIn) fuse.Status {
 	inode := f.GetNodeID(in.NodeId)
 	if inode == nil {
 		return fuse.EBADF
+	}
+	if inode.writeFailure != 0 {
+		return fuse.Status(inode.writeFailure)
 	}
 	id := inode.ID()
 	if inode.IsVirtual() {
@@ -728,7 +795,9 @@ func (f *Filesystem) Fsync(_ <-chan struct{}, in *fuse.FsyncIn) fuse.Status {
 		Logger()
 	ctx.Debug().Msg("")
 	if inode.HasChanges() {
-		// recompute hashes when saving new content
+		if err := f.ensureSavedContent(inode); err != nil {
+			return cacheErrorStatus(err)
+		}
 		inode.mu.Lock()
 		fd, err := f.content.Open(id)
 		if err != nil {
@@ -747,19 +816,14 @@ func (f *Filesystem) Fsync(_ <-chan struct{}, in *fuse.FsyncIn) fuse.Status {
 				logging.FieldPath, inode.Path())
 			return cacheErrorStatus(err)
 		}
-		inode.DriveItem.File = &graph.File{}
-		inode.DriveItem.File.Hashes.QuickXorHash = graph.QuickXORHashStream(fd)
 		inode.mu.Unlock()
-
-		// Queue the upload in the background with high priority since it's a mount point request
-		_, err = f.uploads.QueueUploadWithPriority(inode, PriorityHigh)
-		if err != nil {
-			ctx.Error().Err(err).Msg("Error creating upload session.")
-			return fuse.EREMOTEIO
+		if err := f.commitSave(inode); err != nil {
+			f.MarkFileError(id, err)
+			if os.IsNotExist(err) {
+				return fuse.EREMOTEIO
+			}
+			return cacheErrorStatus(err)
 		}
-
-		// Don't wait for the upload to complete, return immediately
-		ctx.Debug().Str("id", id).Msg("File upload queued in background with high priority")
 		return fuse.OK
 	}
 	return fuse.OK
@@ -778,6 +842,8 @@ func (f *Filesystem) Flush(cancel <-chan struct{}, in *fuse.FlushIn) fuse.Status
 		}
 	}
 
+	f.saveMu.Lock()
+	defer f.saveMu.Unlock()
 	// Regular file flush
 	inode := f.GetNodeID(in.NodeId)
 	if inode == nil {
@@ -802,7 +868,7 @@ func (f *Filesystem) Flush(cancel <-chan struct{}, in *fuse.FlushIn) fuse.Status
 		Str("path", inode.Path()).
 		Uint64("nodeID", in.NodeId).
 		Msg("")
-	status := f.Fsync(cancel, &fuse.FsyncIn{InHeader: in.InHeader, Fh: in.Fh})
+	status := f.syncLocked(&fuse.FsyncIn{InHeader: in.InHeader, Fh: in.Fh})
 
 	// Serialize close with writes. Path and status lookup take the inode lock.
 	inode.mu.Lock()
@@ -815,6 +881,9 @@ func (f *Filesystem) Flush(cancel <-chan struct{}, in *fuse.FlushIn) fuse.Status
 		}
 	}
 
+	if status != fuse.OK {
+		f.MarkFileError(id, syscall.Errno(status))
+	}
 	// Update file status attributes after releasing the lock
 	f.updateFileStatus(inode)
 	if logging.IsDebugEnabled() {

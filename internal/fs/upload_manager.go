@@ -207,6 +207,10 @@ func NewUploadManager(duration time.Duration, db *bolt.DB, fs FilesystemInterfac
 				logging.Error().Err(err).Msg("Failure restoring upload sessions from disk.")
 				return err
 			}
+			if f, ok := manager.filesystem(); ok && f.saveForRemote(session.ID) != nil {
+				// A newer durable save supersedes this legacy checkpoint.
+				return nil
+			}
 			if session.getState() != uploadNotStarted {
 				manager.inFlight++
 			}
@@ -300,6 +304,10 @@ func (u *UploadManager) uploadLoop(duration time.Duration) {
 			u.finishUpload(cancelID)
 
 		case <-ticker.C: // periodically start uploads, or remove them if done/failed
+			if u.fs.IsOffline() {
+				continue
+			}
+			u.startSaves()
 			u.mutex.RLock()
 			sessionsCopy := make(map[string]*UploadSession)
 			prioritiesCopy := make(map[string]UploadPriority)
@@ -631,6 +639,25 @@ func (u *UploadManager) QueueUpload(inode *Inode) (*UploadSession, error) {
 //
 // For large files (>= 100MB), this method uses streaming from disk to reduce memory usage.
 func (u *UploadManager) QueueUploadWithPriority(inode *Inode, priority UploadPriority) (*UploadSession, error) {
+	// Do not create a second writer for a journaled file.
+	if f, ok := u.filesystem(); ok {
+		if f.pendingSave(inode.ID()) != nil || inode.HasChanges() {
+			f.saveMu.Lock()
+			defer f.saveMu.Unlock()
+			if inode.writeFailure != 0 {
+				return nil, syscall.Errno(inode.writeFailure)
+			}
+			if inode.HasChanges() {
+				if err := f.commitSave(inode); err != nil {
+					return nil, err
+				}
+			}
+			if r := f.pendingSave(inode.ID()); r != nil {
+				return f.sessionFor(r), nil
+			}
+			return nil, errors.New("save already completed")
+		}
+	}
 	// Get the file size to determine upload strategy
 	inode.mu.RLock()
 	fileSize := inode.DriveItem.Size
@@ -796,6 +823,11 @@ func (u *UploadManager) finishUpload(id string) {
 
 // GetSession returns the upload session with the given ID
 func (u *UploadManager) GetSession(id string) (*UploadSession, bool) {
+	if f, ok := u.filesystem(); ok {
+		if r := f.pendingSave(id); r != nil {
+			return f.sessionFor(r), true
+		}
+	}
 	u.mutex.RLock()
 	defer u.mutex.RUnlock()
 	session, exists := u.sessions[id]
@@ -837,6 +869,26 @@ func (u *UploadManager) GetUploadStatus(id string) (UploadState, error) {
 // the session in the sessions map yet. By checking the pending uploads maps, we can detect
 // sessions that have been queued but not yet processed.
 func (u *UploadManager) WaitForUpload(id string) error {
+	if f, ok := u.filesystem(); ok && f.pendingSave(id) != nil {
+		ticker := time.NewTicker(50 * time.Millisecond)
+		defer ticker.Stop()
+		for {
+			f.saveMu.Lock()
+			head := f.pendingSave(id)
+			f.saveMu.Unlock()
+			if head == nil {
+				return nil
+			}
+			if head.Conflict != "" || f.IsOffline() || f.GetFileStatus(id).Status == StatusError {
+				return errors.New("save remains pending")
+			}
+			select {
+			case <-u.shutdownContext.Done():
+				return u.shutdownContext.Err()
+			case <-ticker.C:
+			}
+		}
+	}
 	// Maximum time to wait for a session to be created
 	const sessionCreationTimeout = 5 * time.Second
 	sessionCreationDeadline := time.Now().Add(sessionCreationTimeout)

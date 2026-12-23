@@ -1,8 +1,11 @@
 package fs
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"net/url"
 	"time"
 
 	"github.com/auriora/onemount/internal/graph"
@@ -233,6 +236,61 @@ func (f *Filesystem) promoteTempInode(tempID string, remoteItem *graph.DriveItem
 			entry.PendingRemote = false
 			return nil
 		})
+	}
+	return nil
+}
+
+// sendSave runs outside saveMu. A remote rename is conditional and refuses
+// collisions. Overwrites instead update the observed destination by ID.
+// Never delete a destination or retry a rename as an unconditional replace.
+func (u *UploadManager) sendSave(r *saveRevision, s *UploadSession) error {
+	m := r.Move
+	if m != nil && !isLocalID(s.ID) && (m.ReplacedID == "" || s.ID == r.Entry.ID) {
+		if s.BaseETag == "" || s.BaseETag == "*" {
+			return errors.New("pending rename requires a remote revision")
+		}
+		path := "/me/drive/items/" + url.PathEscape(s.ID)
+		patch, err := json.Marshal(graph.DriveItem{Name: s.Name, Parent: &graph.DriveItemParent{ID: s.ParentID}, ConflictBehavior: "fail"})
+		if err != nil {
+			return err
+		}
+		body, err := graph.PatchWithContext(u.shutdownContext, path, u.auth, bytes.NewReader(patch), graph.MatchRevision(s.BaseETag))
+		ambiguous := err != nil
+		if ambiguous {
+			// A lost response can mean the server applied the move. Never infer
+			// success from the name alone or from a cached directory listing.
+			body, err = graph.RequestWithContext(u.shutdownContext, path, u.auth, "GET", nil)
+			if err != nil {
+				return err
+			}
+		}
+		var item graph.DriveItem
+		if json.Unmarshal(body, &item) != nil || item.ID != s.ID || item.Name != s.Name || item.Parent == nil || item.Parent.ID != s.ParentID || item.ETag == "" {
+			return errors.New("pending rename could not be verified")
+		}
+		if ambiguous && !m.MoveOnly {
+			// A matching name alone cannot authorize an overwrite with a new ETag.
+			if item.File == nil || item.Size != s.Size || item.File.Hashes.QuickXorHash != s.QuickXORHash {
+				return graph.ErrRevisionConflict
+			}
+			s.ETag = item.ETag
+			return nil
+		}
+		if m.MoveOnly {
+			s.ETag = item.ETag
+			return nil
+		}
+		s.BaseETag = item.ETag
+	}
+	if err := s.UploadWithContext(u.shutdownContext, u.auth, nil); err != nil {
+		return err
+	}
+	if m != nil && m.SourceID != "" && m.SourceID != s.ID {
+		if m.SourceETag == "" || m.SourceETag == "*" {
+			return errors.New("pending temporary file cleanup requires a remote revision")
+		}
+		_, err := graph.RequestWithContext(u.shutdownContext, "/me/drive/items/"+url.PathEscape(m.SourceID), u.auth, "DELETE", nil, graph.MatchRevision(m.SourceETag))
+		return err
 	}
 	return nil
 }

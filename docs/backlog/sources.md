@@ -8,13 +8,13 @@ A OneDriver user reported apparent crashes under load and edits missing after On
 
 | Evidence and remaining uncertainty | Route |
 |---|---|
-| [Flush and Fsync](../../internal/fs/file_operations.go#L704) queue asynchronously. At 3255b43 Flush discarded the sync result and logged close failure. The [T001 regression](../updates/2026-12-23-flush-errors.md) covers error propagation through Linux FUSE. Verify the remaining write faults and editor behavior. | B001, B006 |
-| [Offline queue](../../internal/fs/upload_manager.go#L695) ignores serialization and transaction errors. A locally acknowledged save needs recoverable bytes and a durable replay record. | B002, B008 |
-| [Existing session reuse](../../internal/fs/upload_manager.go#L674) and [completion](../../internal/fs/upload_manager.go#L429) risk reporting an old revision as current. The [fixture test](../../internal/fs/upload_manager_test.go#L960) toggles flags without comparing uploaded content. | B003, B019 |
-| [Rename](../../internal/fs/metadata_operations.go#L289) removes a destination and can queue deletion before the local move succeeds. [Background operations](../../internal/fs/mutation_queue.go#L151) can exhaust retries. Observe the actual editor calls before attributing the incident to temporary replacement. | B004, B006, B007 |
-| [Cache mismatch](../../internal/fs/file_operations.go#L299) can initiate a remote fetch. Test whether dirty bytes survive stale metadata, concurrent edits, remote deletion and cleanup. | B005, B014 |
-| [Retry exhaustion](../../internal/fs/upload_manager.go#L389) marks an error and calls [cleanup](../../internal/fs/upload_manager.go#L774). Removal of tracking is confirmed. Loss of local bytes is unproven. | B007–B010 |
-| No demonstrated mount OOM. Separate watchdog, editor, mount and host events. Keep recovery mandatory and version history optional. [Small uploads](../../internal/fs/upload_manager.go#L632) use memory below 100 MiB. Streaming and concurrency limits alone do not prove an aggregate ceiling. | B011–B017 |
+| [Write and flush faults](../updates/2026-12-23-save-integrity.md#verification) passed through FUSE on the candidate branch. Real editor behavior remains open. | B001, B006 |
+| The [save journal](../../internal/fs/save_journal.go) commits snapshots and replay records synchronously. Review older offline queue records separately. | B002, B008 |
+| The [generation worker](../../internal/fs/save_worker.go) passed delayed and duplicate completion tests with independent fixture downloads. | B003, B019 |
+| [File replacement](../../internal/fs/save_rename.go) retains the original through local commit and conditions remote publication on the observed revision. Verify live account support and actual editor calls. | B004, B006, B007 |
+| [Dirty content protection](../../internal/fs/save_protection.go) passed mounted copy and reopen, conflicting edit, deletion and eviction tests. Measure the effect of extra snapshots under pressure. | B005, B014 |
+| Legacy [retry exhaustion](../../internal/fs/upload_manager.go#L389) marks an error and calls [cleanup](../../internal/fs/upload_manager.go#L774). Removal of tracking is confirmed. Loss of local bytes is unproven. | B007–B010 |
+| No demonstrated mount OOM. Separate watchdog, editor, mount and host events. Keep recovery mandatory and version history optional. Legacy [small uploads](../../internal/fs/upload_manager.go#L632) use memory below 100 MiB. Streaming and concurrency limits alone do not prove an aggregate ceiling. | B011–B017 |
 
 The [initial risk review](../updates/2026-12-23-production-risk-review.md) is a snapshot. Until qualification, edit important files outside the mount, retain an independent copy, verify a separate cloud download and preserve caches when investigating. Check cloud version history without assuming an unsent edit reached the service.
 

@@ -326,14 +326,6 @@ func (dm *DownloadManager) processDownload(id string) {
 		Timestamp: time.Now(),
 	})
 
-	// Get file content
-	// Access content field directly
-	fd, err := dm.fs.content.Open(id)
-	if err != nil {
-		dm.setSessionError(session, err)
-		return
-	}
-
 	// Create a temporary file for download
 	tempID := "temp-" + id
 	temp, err := dm.fs.content.Open(tempID)
@@ -392,6 +384,24 @@ func (dm *DownloadManager) processDownload(id string) {
 		return nil
 	}, retryConfig)
 
+	if err != nil {
+		dm.setSessionError(session, err)
+		return
+	}
+
+	// Recheck after network I/O. A write may have arrived while fetching.
+	dm.fs.saveMu.Lock()
+	defer dm.fs.saveMu.Unlock()
+	if dm.fs.protectedSave(id) {
+		session.mutex.Lock()
+		session.State = downloadCompleted
+		session.EndTime = time.Now()
+		session.mutex.Unlock()
+		return
+	}
+	// Get file content
+	// Access content field directly
+	fd, err := dm.fs.content.Open(id)
 	if err != nil {
 		dm.setSessionError(session, err)
 		return
@@ -564,6 +574,9 @@ func (dm *DownloadManager) QueueDownload(id string) (*DownloadSession, error) {
 
 // QueueDownloadWithPriority adds a file to the download queue with priority.
 func (dm *DownloadManager) QueueDownloadWithPriority(id string, priority DownloadPriority) (*DownloadSession, error) {
+	if dm.fs.protectedSave(id) {
+		return nil, errors.New("local edits prevent hydration")
+	}
 	// Check if the file is already being downloaded
 	dm.mutex.RLock()
 	session, exists := dm.sessions[id]

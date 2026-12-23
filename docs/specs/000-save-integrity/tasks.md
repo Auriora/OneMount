@@ -9,7 +9,7 @@ last_reviewed: 2026-12-23
 
 # Tasks
 
-Read [requirements](requirements.md) and [design](design.md) together. T001 is in progress. See the [fault table](../../updates/2026-12-23-flush-errors.md#verification) for baseline and candidate results.
+Read [requirements](requirements.md) and [design](design.md) together. See the [implementation evidence](../../updates/2026-12-23-save-integrity.md#verification) for T001–T005. Editor qualification and release review remain open.
 
 Keep test inputs independent of the production mount. Repeat the mounted and callback tests after changes to status lookup or descriptor ownership.
 
@@ -21,50 +21,50 @@ T001 → T002 → T003 → T004 → T005 → T006 → T007
 
 Validate write failures through a mounted filesystem as well as direct method tests. Use an isolated temporary journal and deterministic fault hooks. Include zero-length files and two open handles.
 
-- [~] T001 Report write, sync, queue and close errors to the editor
+- [x] T001 Report write, sync, queue and close errors to the editor
   - Depends on: none
   - Requirement: Requirement 1, AC1
   - Property: CP-001
   - Files: `internal/fs/file_operations.go`, `internal/fs/content_cache.go`, `internal/fs/file_status.go`, `internal/fs/flush_errors_test.go`
   - Approach: Propagate the first errno through Flush and Fsync, keep dirty state until commit and retain failed content for export.
   - Acceptance: Inject write, short write, fd sync, queue and close failures. Each failing operation returns the corresponding FUSE error and close cannot erase an earlier failure. Successful close cannot mask failed queue admission.
-  - Evidence: Partial. TestUT_FS_FlushPreservesErrors exposed a masked queue failure and a clean-flush lockup. TestIT_FS_FlushReturnsCacheFailure verified EIO from sync and close on Linux FUSE with cached edits intact. Write, short-write, concurrent handle and crash coverage remain open.
+  - Evidence: Docker callback and mounted FUSE fault matrix passed. TestUT_SaveWriteErrors, TestUT_FS_FlushPreservesErrors, TestIT_FS_SaveFailedWrites and TestIT_FS_FlushReturnsCacheFailure cover short writes, ENOSPC, sync, queue, close and first error across two handles.
 
-- [ ] T002 Commit local bytes and replay intent durably before acknowledging saves, including offline
+- [x] T002 Commit local bytes and replay intent durably before acknowledging saves, including offline
   - Depends on: T001
   - Requirement: Requirement 2, AC1
   - Property: CP-002
-  - Files: `internal/fs/file_operations.go`, `internal/fs/upload_manager.go`
+  - Files: `internal/fs/file_operations.go`, `internal/fs/upload_manager.go`, `internal/fs/save_journal.go`, `internal/fs/save_journal_test.go`
   - Approach: Stage immutable bytes before the database transaction and recover abandoned staging separately from committed records.
   - Acceptance: Cut power-equivalent execution at each local commit boundary online and offline. Any acknowledged revision reopens byte-for-byte after restart. Serialization, database or directory sync failure prevents acknowledgement.
-  - Evidence: Pending. Crash matrix with restart readback and injected database errors.
+  - Evidence: TestIT_FS_SaveCrashMatrix passed 16 online/offline process exits at copy, file sync, publish, directory sync, serialization, transaction, commit and acknowledgement. TestUT_SaveRollback passed injected failures and duplicate empty-file sync.
 
-- [ ] T003 Serialize repeated saves by revision and keep newer work pending
+- [x] T003 Serialize repeated saves by revision and keep newer work pending
   - Depends on: T002
   - Requirement: Requirement 3, AC1
   - Property: CP-003
-  - Files: `internal/fs/upload_manager.go`, `internal/fs/upload_session.go`
+  - Files: `internal/fs/upload_manager.go`, `internal/fs/upload_session.go`, `internal/fs/save_worker.go`, `internal/fs/save_worker_test.go`
   - Approach: Compare generation on completion, enqueue the latest pending revision and retain superseded content until its successor is safe.
   - Acceptance: Delay completion of A while saving B and C. After reconnect the independent download equals C. A late completion cannot clear B or C or mark them synced.
-  - Evidence: Pending. Ordered and reversed completion traces including edits during streaming.
+  - Evidence: TestIT_FS_SaveGenerations passed delayed A, offline B and C, reconnect and duplicate late A completion with 1 byte and a multi-chunk 10 MiB + 3 stream. Independent server reads returned A then C.
 
-- [ ] T004 Replace documents safely through temporary files without early deletion
+- [x] T004 Replace documents safely through temporary files without early deletion
   - Depends on: T003
   - Requirement: Requirement 4, AC1
   - Property: CP-004
-  - Files: `internal/fs/metadata_operations.go`, `internal/fs/mutation_queue.go`
+  - Files: `internal/fs/metadata_operations.go`, `internal/fs/mutation_queue.go`, `internal/fs/save_rename.go`, `internal/fs/save_rename_test.go`
   - Approach: Journal name replacement before changing mappings, defer destructive cleanup and propagate tracking failures.
   - Acceptance: Interrupt temporary file replacement before and after each transition. Before success the original remains recoverable. After success the replacement reopens locally. A failed remote rename leaves recoverable bytes and a visible pending action.
-  - Evidence: Pending. Fault matrix covering overwrite, offline rename, restart and ambiguous remote success.
+  - Evidence: TestIT_FS_SaveRenameCrash passed six offline replacement cut points with byte checks of the prior or new name and retained original. TestIT_FS_SaveAmbiguousRename verified rejected tracking, retryable remote failure and independent readback after an ambiguous response.
 
-- [ ] T005 Protect dirty content on reopen, remote change, conflict and eviction
+- [x] T005 Protect dirty content on reopen, remote change, conflict and eviction
   - Depends on: T004
   - Requirement: Requirement 5, AC1
   - Property: CP-005
-  - Files: `internal/fs/file_operations.go`, `internal/fs/delta.go`, `internal/fs/cache.go`
+  - Files: `internal/fs/file_operations.go`, `internal/fs/delta.go`, `internal/fs/cache.go`, `internal/fs/save_protection.go`, `internal/fs/save_protection_test.go`
   - Approach: Check pending generations before checksum fallback, hydration, invalidation and deletion. Use conditional upload and keep both on conflict.
   - Acceptance: Deliver stale metadata, remote edit or delete during local modification. Reopen and copy return the latest local bytes. Conflicting remote content is preserved separately and cache eviction skips dirty data.
-  - Evidence: Pending. Two-client edit and delete cases with independent byte comparisons.
+  - Evidence: TestIT_FS_SaveProtection and TestIT_FS_SaveConditionalConflict passed mounted reopen and copy, stale metadata, edit, deletion, pre-sync delta, hydration refusal, eviction, conflict replay and independent server readback. TestUT_SaveCacheMiss and TestUT_SaveMissingRevision passed with the race detector.
 
 - [ ] T006 Reproduce OnlyOffice save, close, copy and reopen with real files
   - Depends on: T005

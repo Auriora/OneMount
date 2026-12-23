@@ -646,6 +646,17 @@ func (f *Filesystem) pollDeltas(auth *graph.Auth) ([]*graph.DriveItem, bool, err
 // * Changed content remotely, but not locally
 // * New items in a folder we have locally
 func (f *Filesystem) applyDelta(delta *graph.DriveItem) error {
+	if delta == nil {
+		return errors.New("missing delta")
+	}
+	f.saveMu.Lock()
+	defer f.saveMu.Unlock()
+	if protected, err := f.protectDelta(delta); protected {
+		return err
+	}
+	if delta.Parent == nil {
+		return errors.New("delta missing parent")
+	}
 	id := delta.ID
 	name := delta.Name
 	parentID := delta.Parent.ID

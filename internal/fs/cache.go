@@ -203,15 +203,7 @@ func NewFilesystemWithContext(ctx context.Context, auth *graph.Auth, cacheDir st
 		return nil, errors.Wrap(err, "could not open DB (is it already in use by another mount?)")
 	}
 
-	// Set up database options for better performance and reliability
-	if err := db.Update(func(tx *bolt.Tx) error {
-		// Set NoSync option to improve performance (we'll sync manually when needed)
-		tx.DB().NoSync = true
-		return nil
-	}); err != nil {
-		logging.Warn().Err(err).Msg("Failed to set database options")
-	}
-
+	// Saves depend on bbolt's synchronous transaction commits.
 	// Explicitly create content and thumbnail directories
 	contentDir := filepath.Join(cacheDir, "content")
 	thumbnailDir := filepath.Join(cacheDir, "thumbnails")
@@ -400,6 +392,11 @@ func NewFilesystemWithContext(ctx context.Context, auth *graph.Auth, cacheDir st
 	// root inode is inode 1
 	fs.root = root.ID()
 	fs.InsertID(fs.root, root)
+
+	if err := fs.recoverSaves(); err != nil {
+		fs.Stop()
+		return nil, errors.Wrap(err, "replaying durable saves")
+	}
 
 	fs.uploads = NewUploadManager(2*time.Second, db, fs, auth)
 
@@ -1185,6 +1182,9 @@ func (f *Filesystem) clearChildPendingRemote(id string) {
 }
 
 func (f *Filesystem) isChildPendingRemote(id string) bool {
+	if f.pendingSave(id) != nil {
+		return true
+	}
 	if id == "" {
 		return false
 	}
@@ -1205,6 +1205,21 @@ func (f *Filesystem) isChildPendingRemote(id string) bool {
 }
 
 func (f *Filesystem) shouldEvictContent(id string) bool {
+	if f.saveForRemote(id) != nil {
+		return false
+	}
+	if v, ok := f.metadata.Load(id); ok {
+		inode := v.(*Inode)
+		// The LRU can hold its entries lock. Do not block on a writer.
+		if !inode.mu.TryRLock() {
+			return false
+		}
+		dirty := inode.hasChanges
+		inode.mu.RUnlock()
+		if dirty {
+			return false
+		}
+	}
 	if id == "" {
 		return true
 	}
@@ -1216,7 +1231,7 @@ func (f *Filesystem) shouldEvictContent(id string) bool {
 		logging.Debug().Str("id", id).Msg("Skipping eviction for pinned item")
 		return false
 	}
-	if entry.State == metadata.ItemStateDirtyLocal {
+	if entry.State == metadata.ItemStateDirtyLocal || entry.State == metadata.ItemStateConflict {
 		logging.Debug().Str("id", id).Msg("Skipping eviction for dirty-local item")
 		return false
 	}
@@ -1294,6 +1309,9 @@ func (f *Filesystem) autoHydratePinned(id string) {
 // DeleteID deletes an item from the cache, and removes it from its parent. Must
 // be called before InsertID if being used to rename/move an item.
 func (f *Filesystem) DeleteID(id string) {
+	if f.pendingSave(id) != nil {
+		return
+	}
 	if inode := f.GetID(id); inode != nil {
 		nodeID := inode.NodeID()
 		isDir := inode.IsDir()
@@ -1394,12 +1412,11 @@ func (f *Filesystem) GetChild(id string, name string, auth *graph.Auth) (*Inode,
 	}
 
 	children, err := f.GetChildrenID(id, auth)
-	if err != nil {
-		return nil, err
-	}
-
 	if child := findChild(children); child != nil {
 		return child, nil
+	}
+	if err != nil {
+		return nil, err
 	}
 
 	if parent := f.GetID(id); parent != nil && parent.HasChildren() {
@@ -1414,7 +1431,12 @@ func (f *Filesystem) GetChild(id string, name string, auth *graph.Auth) (*Inode,
 // GetChildrenID grabs all DriveItems that are the children of the given ID. If
 // items are not found, they are fetched.
 func (f *Filesystem) GetChildrenID(id string, auth *graph.Auth) (map[string]*Inode, error) {
-	return f.getChildrenID(id, auth, false)
+	children, err := f.getChildrenID(id, auth, false)
+	if children == nil {
+		children = make(map[string]*Inode)
+	}
+	f.overlaySaveNames(id, children)
+	return children, err
 }
 
 func (f *Filesystem) getChildrenID(id string, auth *graph.Auth, forceRefresh bool) (map[string]*Inode, error) {
@@ -1780,10 +1802,16 @@ func (f *Filesystem) getChildrenID(id string, auth *graph.Auth, forceRefresh boo
 			continue
 		}
 		// we will always have an id after fetching from the server
+		f.saveMu.Lock()
+		if f.saveForRemote(item.ID) != nil || f.protectedSave(item.ID) {
+			f.saveMu.Unlock()
+			continue
+		}
 		child := NewInodeDriveItem(item)
 		f.InsertNodeID(child)
 		f.metadata.Store(child.DriveItem.ID, child)
 		f.persistMetadataEntry(child.DriveItem.ID, child)
+		f.saveMu.Unlock()
 
 		entry := newChildSnapshot(child)
 		materializedChildren = append(materializedChildren, entry)
@@ -1816,7 +1844,7 @@ func (f *Filesystem) getChildrenID(id string, auth *graph.Auth, forceRefresh boo
 	inode.mu.Lock()
 	existingLocal := make([]childSnapshot, 0)
 	for _, childID := range inode.children {
-		if !isLocalID(childID) && !f.isChildPendingRemote(childID) {
+		if !isLocalID(childID) && !f.isChildPendingRemote(childID) && !f.protectedSave(childID) {
 			continue
 		}
 		if child := f.GetID(childID); child != nil {
@@ -2073,7 +2101,7 @@ func (f *Filesystem) cacheChildrenFromMap(parentID string, children map[string]*
 	parent.mu.Lock()
 	existingLocal := make([]childSnapshot, 0)
 	for _, childID := range parent.children {
-		if !isLocalID(childID) && !f.isChildPendingRemote(childID) {
+		if !isLocalID(childID) && !f.isChildPendingRemote(childID) && !f.protectedSave(childID) {
 			continue
 		}
 		if child := f.GetID(childID); child != nil {

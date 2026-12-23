@@ -2,6 +2,8 @@
 
 Newest entries first.
 
+- **2026-12-23** – [Durable saves and recovery in spec 000](./2026-12-23-save-integrity.md)
+
 - **2026-12-23** – [Save integrity T001 — report flush errors](./2026-12-23-flush-errors.md)
 - **2026-12-23** – [Branch consolidation and account safeguards](./2026-12-23-branch-consolidation.md)
 - **2026-12-23** – [Documentation reconciliation and branch review](./2026-12-23-documentation-reconciliation.md)

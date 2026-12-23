@@ -220,6 +220,11 @@ func (cr *ConflictResolver) acceptRemoteChanges(ctx context.Context, conflict *C
 	logger := logging.WithLogContext(logging.NewLogContextWithRequestAndUserID("accept_remote_changes"))
 
 	if conflict.LocalItem != nil && conflict.RemoteItem != nil {
+		cr.fs.saveMu.Lock()
+		defer cr.fs.saveMu.Unlock()
+		if cr.fs.protectedSave(conflict.ID) {
+			return cr.fs.blockSave(conflict.ID, "Remote revision retained separately")
+		}
 		// Update local item with remote data
 		conflict.LocalItem.mu.Lock()
 		conflict.LocalItem.DriveItem = *conflict.RemoteItem

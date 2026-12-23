@@ -157,10 +157,16 @@ func (f *Filesystem) prefetchDirectory(ctx context.Context, dirID string, depth 
 		if strings.EqualFold(item.Name, xdgVolumeInfoName) {
 			continue
 		}
+		f.saveMu.Lock()
+		if f.saveForRemote(item.ID) != nil || f.protectedSave(item.ID) {
+			f.saveMu.Unlock()
+			continue
+		}
 		child := NewInodeDriveItem(item)
 		f.InsertNodeID(child)
 		f.metadata.Store(child.DriveItem.ID, child)
 		f.persistMetadataEntry(child.DriveItem.ID, child)
+		f.saveMu.Unlock()
 
 		lowerName := strings.ToLower(child.Name())
 		children[lowerName] = child

@@ -113,3 +113,79 @@ func TestIT_FS_FlushReturnsCacheFailure(t *testing.T) {
 		require.Equal(t, "edited", string(saved))
 	})
 }
+
+func withSaveFS(t *testing.T, run func(*Filesystem, *helpers.FSTestFixture)) {
+	t.Helper()
+	fixture := helpers.SetupMockFSTestFixture(t, "SaveIntegrity", func(auth *graph.Auth, mount string, ttl int) (interface{}, error) {
+		return NewFilesystem(auth, mount, ttl)
+	})
+	fixture.Use(t, func(t *testing.T, data interface{}) {
+		env := getFSTestFixture(t, data)
+		fs := env.FS.(*Filesystem)
+		waitForPrefetchIdle(t, fs)
+		run(fs, env)
+	})
+}
+
+func TestUT_SaveWriteErrors(t *testing.T) {
+	withSaveFS(t, func(fs *Filesystem, env *helpers.FSTestFixture) {
+		for _, tc := range []struct {
+			id           string
+			n            uint32
+			status, want fuse.Status
+		}{
+			{"short", 2, fuse.OK, fuse.EIO}, {"full", 0, fuse.Status(syscall.ENOSPC), fuse.Status(syscall.ENOSPC)},
+		} {
+			inode := NewInodeDriveItem(helpers.CreateMockFile(env.MockClient, env.RootID, tc.id, tc.id, "old"))
+			header := fuse.InHeader{NodeId: fs.InsertChild(env.RootID, inode)}
+			fd, err := fs.content.Open(tc.id)
+			require.NoError(t, err)
+			_, err = fd.WriteAt([]byte("old"), 0)
+			require.NoError(t, err)
+			fs.SetTestHooks(&FilesystemTestHooks{WriteHook: func(_ *Filesystem, _ *fuse.WriteIn, data []byte) (uint32, fuse.Status, bool) {
+				_, e := fd.WriteAt(data[:tc.n], 0)
+				require.NoError(t, e)
+				return tc.n, tc.status, true
+			}})
+			n, status := fs.Write(nil, &fuse.WriteIn{InHeader: header, Fh: 1}, []byte("new"))
+			fs.ClearTestHooks()
+			require.Equal(t, tc.n, n)
+			require.Equal(t, tc.want, status)
+			require.Equal(t, tc.want, fs.Fsync(nil, &fuse.FsyncIn{InHeader: header, Fh: 1}))
+			require.NoError(t, fd.Close())
+			for _, fh := range []uint64{2, 1} {
+				require.Equal(t, tc.want, fs.Flush(nil, &fuse.FlushIn{InHeader: header, Fh: fh}))
+			}
+			require.Equal(t, "new"[:tc.n]+"old"[tc.n:], string(fs.content.Get(tc.id)))
+		}
+	})
+}
+
+func TestIT_FS_SaveFailedWrites(t *testing.T) {
+	withSaveFS(t, func(fs *Filesystem, env *helpers.FSTestFixture) {
+		mount := t.TempDir()
+		fs.SetTestHooks(&FilesystemTestHooks{WriteHook: func(_ *Filesystem, _ *fuse.WriteIn, b []byte) (uint32, fuse.Status, bool) {
+			if string(b) == "short" {
+				return 1, fuse.OK, true
+			}
+			return 0, fuse.Status(syscall.ENOSPC), true
+		}})
+		defer fs.ClearTestHooks()
+		server, err := fuse.NewServer(fs, mount, &fuse.MountOptions{Name: "onemount-write-test"})
+		require.NoError(t, err)
+		go server.Serve()
+		defer func() { require.NoError(t, server.Unmount()) }()
+		require.NoError(t, server.WaitMount())
+		for _, tc := range []struct {
+			name  string
+			errno syscall.Errno
+		}{{"short", syscall.EIO}, {"full", syscall.ENOSPC}} {
+			file, err := os.Create(filepath.Join(mount, tc.name))
+			require.NoError(t, err)
+			_, err = file.WriteString(tc.name)
+			require.ErrorIs(t, err, tc.errno)
+			require.ErrorIs(t, file.Sync(), tc.errno)
+			require.ErrorIs(t, file.Close(), tc.errno)
+		}
+	})
+}

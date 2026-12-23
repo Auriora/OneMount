@@ -29,6 +29,8 @@ type Inode struct {
 	graph.DriveItem                   // The underlying OneDrive item
 	nodeID          uint64            // Filesystem node ID used by the kernel
 	children        []string          // Slice of child item IDs, nil when uninitialized
+	writeFailure    uint32            // first incomplete write, protected by Filesystem.saveMu
+	editVersion     uint64            // local edit counter, protected by Filesystem.saveMu
 	hasChanges      bool              // Flag to trigger an upload on flush
 	subdir          uint32            // Number of subdirectories, used by NLink()
 	mode            uint32            // File mode/permissions, do not set manually

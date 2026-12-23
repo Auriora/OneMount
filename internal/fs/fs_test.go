@@ -81,6 +81,7 @@ func TestUT_FS_02_FileOperations_FileUpload_SuccessfulUpload(t *testing.T) {
 
 		fileItem := &graph.DriveItem{
 			ID:   fileID,
+			ETag: "base",
 			Name: testFileName,
 			File: &graph.File{
 				Hashes: graph.Hashes{
@@ -105,7 +106,7 @@ func TestUT_FS_02_FileOperations_FileUpload_SuccessfulUpload(t *testing.T) {
 		assert.Equal(len(testFileContent), n, "Number of bytes written doesn't match content length")
 
 		// Mark the file as having changes
-		fileInode.hasChanges = true
+		fileInode.SetHasChanges(true)
 
 		// Step 3: Wait for the upload to complete
 
@@ -117,7 +118,9 @@ func TestUT_FS_02_FileOperations_FileUpload_SuccessfulUpload(t *testing.T) {
 		mockClient.AddMockItem("/me/drive/items/"+fileID, fileItem)
 
 		// Mock the content upload response
-		fileItemJSON, err := json.Marshal(fileItem)
+		updated := *fileItem
+		updated.ETag = "uploaded"
+		fileItemJSON, err := json.Marshal(updated)
 		assert.NoError(err, "Failed to marshal file item")
 		mockClient.AddMockResponse("/me/drive/items/"+fileID+"/content", fileItemJSON, 200, nil)
 
