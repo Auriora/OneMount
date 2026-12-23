@@ -1,7 +1,6 @@
 package fs
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -10,7 +9,6 @@ import (
 
 	"github.com/auriora/onemount/internal/graph"
 	"github.com/auriora/onemount/internal/metadata"
-	bolt "go.etcd.io/bbolt"
 )
 
 // The dirty interval starts before the first fsync. Pending replacements
@@ -45,10 +43,11 @@ func (f *Filesystem) saveForRemote(id string) *saveRevision {
 // Freeze automatic publication, including after restart. Never adopt the
 // conflicting ETag as permission to overwrite that version.
 func (f *Filesystem) blockSave(id, reason string) error {
-	f.MarkFileConflict(id, reason)
+
 	r := f.pendingSave(id)
 	if r == nil {
 		f.saveConflicts.Store(id, reason)
+		f.MarkFileConflict(id, reason)
 		return nil
 	}
 	if r.Conflict != "" {
@@ -57,18 +56,13 @@ func (f *Filesystem) blockSave(id, reason string) error {
 	next := *r
 	next.Conflict = reason
 	next.Entry.State = metadata.ItemStateConflict
-	data, err := json.Marshal(next)
-	if err != nil {
+	if err := f.replaceHead(&next); err != nil {
+		f.saveHeads.Store(id, &next)
+		f.MarkFileError(id, err)
 		return err
 	}
-	f.saveHeads.Store(id, &next)
-	return f.db.Update(func(tx *bolt.Tx) error {
-		b := tx.Bucket(saveBucket)
-		if b == nil {
-			return fmt.Errorf("missing save journal")
-		}
-		return b.Put([]byte(id), data)
-	})
+	f.restoreStatus(&next)
+	return nil
 }
 
 func (f *Filesystem) protectDelta(d *graph.DriveItem) (bool, error) {
@@ -106,9 +100,26 @@ func (f *Filesystem) protectDelta(d *graph.DriveItem) (bool, error) {
 func (f *Filesystem) restoreStatus(r *saveRevision) {
 	if r.Conflict != "" {
 		f.MarkFileConflict(r.Entry.ID, r.Conflict)
+		f.warnRecovery(r)
 		return
 	}
-	f.SetFileStatus(r.Entry.ID, FileStatusInfo{Status: StatusLocalModified, Timestamp: time.Now()})
+	if r.Recovery.Failed || r.Recovery.Reason != "" {
+		f.SetFileStatus(r.Entry.ID, FileStatusInfo{Status: StatusError, ErrorMsg: r.Recovery.Reason + " — use onemount recover", ErrorCode: r.Recovery.Reason, Timestamp: time.Now()})
+		if r.Recovery.Failed {
+			f.warnRecovery(r)
+		}
+		return
+	}
+	status := FileStatusInfo{Status: StatusLocalModified, Timestamp: time.Now()}
+	if r.Recovery.Offline {
+		status.ErrorCode = "offline"
+		status.ErrorMsg = "Offline, saved locally"
+	}
+	if r.Recovery.InFlight {
+		status.ErrorCode = "interrupted"
+		status.ErrorMsg = "Interrupted, awaiting verification"
+	}
+	f.SetFileStatus(r.Entry.ID, status)
 }
 
 // Repair a missing working file only when the journal still describes the

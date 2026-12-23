@@ -46,6 +46,8 @@ const (
 // For memory efficiency, large files (>100MB) use ContentPath to stream from disk
 // instead of loading the entire file into Data []byte.
 type UploadSession struct {
+	checkpoint         func() error
+	progress           func()
 	Generation         uint64 // immutable journal identity, never serialized into legacy queue
 	BaseETag           string
 	ID                 string    `json:"id"`
@@ -153,6 +155,9 @@ func (u *UploadSession) getState() int {
 func (u *UploadSession) updateProgress(chunkIndex int, bytesUploaded uint64) {
 	u.Lock()
 	defer u.Unlock()
+	if u.progress != nil {
+		u.progress()
+	}
 	u.LastSuccessfulChunk = chunkIndex
 	u.BytesUploaded = bytesUploaded
 	u.LastProgressTime = time.Now()
@@ -377,6 +382,9 @@ func (u *UploadSession) cancel(auth *graph.Auth) {
 //
 // This method supports both in-memory (Data []byte) and streaming (ContentPath) uploads.
 func (u *UploadSession) uploadChunk(auth *graph.Auth, offset uint64) ([]byte, int, error) {
+	return u.uploadChunkContext(context.Background(), auth, offset)
+}
+func (u *UploadSession) uploadChunkContext(ctx context.Context, auth *graph.Auth, offset uint64) ([]byte, int, error) {
 	u.Lock()
 	uploadURL := u.UploadURL
 	if uploadURL == "" {
@@ -398,7 +406,9 @@ func (u *UploadSession) uploadChunk(auth *graph.Auth, offset uint64) ([]byte, in
 		return nil, -1, errors.NewValidationError("offset cannot be larger than DriveItem size", nil)
 	}
 
-	auth.Refresh(nil) // nil context will use context.Background() internally
+	if u.Generation == 0 {
+		auth.Refresh(ctx)
+	}
 
 	// Create a reader for the chunk data
 	var chunkReader io.Reader
@@ -431,11 +441,14 @@ func (u *UploadSession) uploadChunk(auth *graph.Auth, offset uint64) ([]byte, in
 
 	// Use the configured HTTP client (which may be a mock client for testing)
 	client := graph.GetHTTPClient()
-	request, _ := http.NewRequest(
+	request, reqErr := http.NewRequestWithContext(ctx,
 		"PUT",
 		uploadURL,
 		chunkReader,
 	)
+	if reqErr != nil {
+		return nil, 0, reqErr
+	}
 	// no Authorization header - it will throw a 401 if present
 	request.Header.Add("Content-Length", strconv.FormatUint(end-offset, 10))
 	frags := fmt.Sprintf("bytes %d-%d/%d", offset, end-1, u.Size)
@@ -448,8 +461,14 @@ func (u *UploadSession) uploadChunk(auth *graph.Auth, offset uint64) ([]byte, in
 		return nil, -1, err
 	}
 	defer resp.Body.Close()
-	response, _ := io.ReadAll(resp.Body)
-	return response, resp.StatusCode, nil
+	if u.Generation != 0 && resp.StatusCode >= 400 {
+		if resp.StatusCode == 412 || resp.StatusCode == 409 {
+			return nil, resp.StatusCode, graph.ErrRevisionConflict
+		}
+		return nil, resp.StatusCode, graph.SaveResponseError(resp)
+	}
+	response, readErr := io.ReadAll(resp.Body)
+	return response, resp.StatusCode, readErr
 }
 
 // Upload copies the file's contents to the server. Should only be called as a
@@ -660,8 +679,11 @@ func (u *UploadSession) UploadWithContext(ctx context.Context, auth *graph.Auth,
 			}
 
 			// Attempt chunk upload with retry logic for both errors and 5xx status codes
-			resp, status, err = u.uploadChunk(auth, uint64(i)*uploadChunkSize)
+			resp, status, err = u.uploadChunkContext(ctx, auth, uint64(i)*uploadChunkSize)
 
+			if err != nil && u.Generation != 0 {
+				return u.setState(uploadErrored, err)
+			}
 			// Retry both errors and server-side failures (5xx) with exponential back-off strategy
 			// Will not exit this loop unless it receives a non-5xx status or exceeds max retries
 			// Max retries is set to 5 to balance reliability with reasonable timeout
@@ -707,7 +729,7 @@ func (u *UploadSession) UploadWithContext(ctx context.Context, auth *graph.Auth,
 				}
 
 				time.Sleep(time.Duration(backoff) * time.Second)
-				resp, status, err = u.uploadChunk(auth, uint64(i)*uploadChunkSize)
+				resp, status, err = u.uploadChunkContext(ctx, auth, uint64(i)*uploadChunkSize)
 			}
 
 			// If we still have an error after all retries, fail the upload
@@ -722,6 +744,11 @@ func (u *UploadSession) UploadWithContext(ctx context.Context, auth *graph.Auth,
 					bytesUploaded = u.Size
 				}
 				u.updateProgress(i, bytesUploaded)
+				if status == 202 && u.checkpoint != nil {
+					if err := u.checkpoint(); err != nil {
+						return u.setState(uploadErrored, err)
+					}
+				}
 
 				// Persist progress every 10 chunks or for large files
 				if db != nil && (i%10 == 0 || u.Size > 100*1024*1024) {
@@ -816,4 +843,26 @@ func (u *UploadSession) GetSize() uint64 {
 // GetState returns the current state of the upload
 func (u *UploadSession) GetState() int {
 	return u.getState()
+}
+
+func (u *UploadSession) validateCheckpoint(ctx context.Context) error {
+	req, err := http.NewRequestWithContext(ctx, "GET", u.UploadURL, nil)
+	if err != nil || req.URL.Scheme != "https" {
+		return &graph.SaveError{Status: 410}
+	}
+	resp, err := graph.GetHTTPClient().Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		return graph.SaveResponseError(resp)
+	}
+	var state struct {
+		Ranges []string `json:"nextExpectedRanges"`
+	}
+	if json.NewDecoder(resp.Body).Decode(&state) != nil || len(state.Ranges) != 1 || state.Ranges[0] != fmt.Sprintf("%d-", u.BytesUploaded) {
+		return &graph.SaveError{Status: 410}
+	}
+	return nil
 }

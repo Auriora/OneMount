@@ -510,7 +510,7 @@ func TestIT_FS_05_03_RepeatedUploads_OfflineMode_SuccessfulUpload(t *testing.T) 
 
 		// Set the root ID in the filesystem
 		fs := fsFixture.FS.(*Filesystem)
-		fs.root = fsFixture.RootID
+		waitForPrefetchIdle(t, fs)
 
 		// Update the root folder
 		rootItem := &graph.DriveItem{

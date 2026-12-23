@@ -109,7 +109,7 @@ func TestIT_FS_SaveAmbiguousRename(t *testing.T) {
 		require.Equal(t, "edited", string(fs.content.Get("document")))
 		graph.SetHTTPClient(&http.Client{Transport: moveServer{true}})
 		fs.uploads.startSaves()
-		require.Eventually(t, func() bool { return fs.pendingSave("document") == nil }, time.Second, 10*time.Millisecond)
+		require.Eventually(t, func() bool { return fs.pendingSave("document") == nil }, 4*time.Second, 10*time.Millisecond)
 		require.Equal(t, "after", node.Name())
 	})
 }

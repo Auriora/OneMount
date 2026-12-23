@@ -2,6 +2,7 @@ package graph
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -149,13 +150,16 @@ func Remove(id string, auth *Auth) error {
 
 // Mkdir creates a directory on the server at the specified parent ID.
 func Mkdir(name string, parentID string, auth *Auth) (*DriveItem, error) {
+	return MkdirWithContext(context.Background(), name, parentID, auth)
+}
+func MkdirWithContext(ctx context.Context, name, parentID string, auth *Auth) (*DriveItem, error) {
 	// create a new folder on the server
 	newFolderPost := DriveItem{
 		Name:   name,
 		Folder: &Folder{},
 	}
 	bytePayload, _ := json.Marshal(newFolderPost)
-	resp, err := Post(childrenPathID(parentID), auth, bytes.NewReader(bytePayload))
+	resp, err := PostWithContext(ctx, childrenPathID(parentID), auth, bytes.NewReader(bytePayload))
 	if err != nil {
 		return nil, err
 	}
@@ -166,6 +170,9 @@ func Mkdir(name string, parentID string, auth *Auth) (*DriveItem, error) {
 // Rename moves and/or renames an item on the server. The itemName and parentID
 // arguments correspond to the *new* basename or id of the parent.
 func Rename(itemID string, itemName string, parentID string, auth *Auth) error {
+	return RenameWithContext(context.Background(), itemID, itemName, parentID, auth)
+}
+func RenameWithContext(ctx context.Context, itemID, itemName, parentID string, auth *Auth) error {
 	// start creating patch content for server
 	// mutex does not need to be initialized since it is never used locally
 	patchContent := DriveItem{
@@ -181,7 +188,7 @@ func Rename(itemID string, itemName string, parentID string, auth *Auth) error {
 	jsonPatch, _ := json.Marshal(patchContent)
 
 	// First attempt
-	_, err := Patch("/me/drive/items/"+itemID, auth, bytes.NewReader(jsonPatch))
+	_, err := PatchWithContext(ctx, "/me/drive/items/"+itemID, auth, bytes.NewReader(jsonPatch))
 	if err != nil {
 		// If there's an error, log it and retry with a delay
 		logging.Warn().Err(err).
@@ -191,10 +198,14 @@ func Rename(itemID string, itemName string, parentID string, auth *Auth) error {
 			Msg("Error during rename operation, retrying after delay")
 
 		// Wait a second before retrying
-		time.Sleep(time.Second)
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Second):
+		}
 
 		// Create a new reader for the retry since the previous one was consumed
-		_, err = Patch("/me/drive/items/"+itemID, auth, bytes.NewReader(jsonPatch))
+		_, err = PatchWithContext(ctx, "/me/drive/items/"+itemID, auth, bytes.NewReader(jsonPatch))
 
 		// If still failing after retry, log a more detailed error
 		if err != nil {

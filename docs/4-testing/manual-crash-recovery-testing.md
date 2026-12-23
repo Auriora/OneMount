@@ -31,6 +31,35 @@ Use Docker with the [testing protocol](../../AGENTS.md). Use a temporary cache, 
 
 For a real incident, keep the mount disconnected during inspection. Use a compatible build and the same account on a working copy only. Offline startup also needs cached root metadata, children and a delta link. If startup fails, keep every copy and escalate. A missing or unreadable snapshot is a stop condition. Never infer the latest edit from a filename or timestamp. An abandoned staging file or divergent revision may warrant manual recovery but cannot authorize automatic replay.
 
+## Inspect a stopped cache
+
+Follow [Protect the original](#protect-the-original) first. Use a private working copy of the complete stopped instance. The command needs the database owner, an owner-only database and the exact account. Inspection and export open it read-only. Changes require an exclusive lock. Keep the listing private because it contains filenames. Substitute the instance directory, account and generation from your own listing. Export into an existing private directory outside the cache.
+
+```bash
+onemount recover "$CACHE" "$ACCOUNT" list
+onemount recover "$CACHE" "$ACCOUNT" export "$GEN" "$PRIVATE/local.docx"
+onemount recover "$CACHE" "$ACCOUNT" export-remote "$GEN" "$PRIVATE/remote.docx"
+```
+
+The first column is the generation. The remaining fields identify state, document name, failure class and any timestamped conflict copy. Exports verify the snapshot and refuse existing destinations. A confirmed receipt can coexist with a newer pending generation. An interrupted entry needs a compatible restart for reconciliation. A legacy count means account or generation ownership could not be established. Preserve all copies and escalate for manual inspection. Never submit unbound data automatically.
+
+After verifying exports, choose **one** applicable action. Mutating a working copy changes only that copy. Resume with that same cache and account after inspection and keep other copies stopped. Do not mount two copies against the same account.
+
+| Action after `onemount recover "$CACHE" "$ACCOUNT"` | When to use it |
+|---|---|
+| `retry "$GEN"` | After fixing the failure or restoring authentication. Respect the server delay. A failed conflict download may be retried without lifting the conflict. |
+| `local "$GEN"` or `remote "$GEN"` | Select a verified version after comparing both exports. |
+| `merge "$GEN" "$PRIVATE/merged.docx"` | Supply a manually merged regular file. First reopen and verify its contents. |
+| `restore "$GEN"` | Select a history generation. A pending edit or replacement blocks restore. |
+
+Selection, merge and restore create new local generations. Reconnect and verify remotely. A competing update can cause a new conflict. If the copy is unavailable, the operation fails or the local working data differs unexpectedly, preserve all versions and investigate.
+
+For a synthetic rehearsal in the [Docker fixture](../updates/2026-12-23-recovery-status.md#verification), run the following command. The desktop case starts a private session bus and needs `dbus-daemon`.
+
+```bash
+./scripts/timeout-test-wrapper.sh "^TestIT_FS_Recovery" 60
+```
+
 ## Rollback and reconciliation
 
 - **Recover documents first.** Export each pending document under a new name outside the mount. Compare its contents with the expected edit. Download the remote version independently into another location, if available. Retain both versions on disagreement. Leave conflicted items pending until the owner chooses a resolution.

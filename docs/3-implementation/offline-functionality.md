@@ -125,6 +125,17 @@ The system recognizes the following patterns as offline conditions:
 
 When online, the upload manager scans journal heads. The current head remains pending through transfer. A late completion cannot clear a newer generation. A failed transfer can leave a local edit pending after the editor has closed. A verified current upload clears its journal record. Legacy offline changes and directory mutations follow separate paths.
 
+### Recovery after an error
+
+An upload stops after three failed attempts. A rejected request, stalled worker or authentication failure can stop sooner. Transient errors back off. A server retry delay takes precedence over a shorter local delay. An authentication failure pauses the affected mount. Restore access for that account before retrying and remounting. Confirmed means that the service acknowledged that generation. Check for any later pending entry.
+
+Existing status clients continue to receive LocalModified, Syncing, Error, Conflict or Local. Desktop warnings use the session notification service when available. They omit paths and document contents. The stopped-cache listing distinguishes offline, interrupted and pending saves even without desktop integration. See the [recovery runbook](../4-testing/manual-crash-recovery-testing.md#inspect-a-stopped-cache).
+
+| Mount environment variable | Default | Effect |
+|---|---|---|
+| `ONEMOUNT_STALL_TIMEOUT` | `5m` | Maximum interval without worker progress. A timeout cancels the request and records a private `last-stall.txt`. Investigate before manually restarting. |
+| `ONEMOUNT_HISTORY_BYTES` | `0` | Optional per-instance confirmed history quota in bytes. Zero stops adding versions and preserves existing history. New eligible confirmations rotate older history. Pending snapshots, conflict copies and backups require separate space. |
+
 ### Synchronization sequence
 
 ```mermaid
@@ -161,7 +172,7 @@ sequenceDiagram
 
 ### Resolution Strategies
 
-For journalled saves, a remote edit or deletion can freeze publication and mark a conflict. Preserve a new local copy and independently download the remote item if it still exists. Do not expect a second file to appear in the mount. See [rollback and reconciliation](../4-testing/manual-crash-recovery-testing.md#rollback-and-reconciliation).
+For journalled saves, remote changes pause publication. If the remote file can be verified, OneMount records a timestamped conflict copy in the private recovery store. The working document keeps its original name. Use [the recovery commands](../4-testing/manual-crash-recovery-testing.md#inspect-a-stopped-cache) to export and compare both versions. If the remote item was deleted or cannot be verified, preserve the local export and investigate before reconnecting.
 
 For legacy changes, the [resolver](../../internal/fs/conflict_resolution.go#L141) supports last-writer-wins and keep-both. Rename delegates to keep-both. The sync manager defaults to keep-both.
 

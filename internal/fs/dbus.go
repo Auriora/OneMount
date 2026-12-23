@@ -303,6 +303,8 @@ func (s *FileStatusDBusServer) GetFileStatus(path string) (string, *dbus.Error) 
 
 // SendFileStatusUpdate sends a D-Bus signal with the updated file status
 func (s *FileStatusDBusServer) SendFileStatusUpdate(path string, status string) {
+	s.mutex.Lock()
+	defer s.mutex.Unlock()
 	if !s.started || s.conn == nil {
 		return
 	}

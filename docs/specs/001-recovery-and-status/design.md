@@ -57,4 +57,4 @@ Follow the [Docker test protocol](../../guides/ai-agent/AGENT-RULE-Testing-Conve
 
 ## Open Questions
 
-**D001** — Which existing status clients can display the new states? Verify compatibility before extension. Keep a versioned fallback for older clients.
+**D001 resolved** — Keep the existing status strings and D-Bus signature. The explicit recovery listing supplies generation, offline state, failure reason and conflict name. Verify individual desktop integrations under B021 before release.

@@ -203,6 +203,10 @@ func NewFilesystemWithContext(ctx context.Context, auth *graph.Auth, cacheDir st
 		return nil, errors.Wrap(err, "could not open DB (is it already in use by another mount?)")
 	}
 
+	if err := db.View(checkRecoverySchema); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
 	// Saves depend on bbolt's synchronous transaction commits.
 	// Explicitly create content and thumbnail directories
 	contentDir := filepath.Join(cacheDir, "content")
@@ -393,6 +397,10 @@ func NewFilesystemWithContext(ctx context.Context, auth *graph.Auth, cacheDir st
 	fs.root = root.ID()
 	fs.InsertID(fs.root, root)
 
+	if err := fs.quarantineLegacy(); err != nil {
+		fs.Stop()
+		return nil, errors.Wrap(err, "preserving legacy uploads")
+	}
 	if err := fs.recoverSaves(); err != nil {
 		fs.Stop()
 		return nil, errors.Wrap(err, "replaying durable saves")

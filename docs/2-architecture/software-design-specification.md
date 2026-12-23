@@ -314,6 +314,10 @@ The [save requirements](../1-requirements/srs/3-specific-requirements.md#documen
 4. The [worker](../../internal/fs/save_worker.go) streams outside the mutex, with one active generation per item. It requires a base ETag for updates or an absent destination for creation. A predecessor may supply the next base ETag. Completion compares the persisted generation before clearing a head. A later unsaved edit remains dirty. Content confirmation requires the returned ID, ETag, size and checksum. [Conditional moves](../../internal/fs/mutation_queue.go) check the name, parent and identity after an ambiguous response.
 5. [Conflict protection](../../internal/fs/save_protection.go) guards local reads, hydration, eviction and delta processing. A competing edit or deletion stops automatic publication. The local snapshot remains available and an existing remote version stays in OneDrive. Recovery checks account, length and checksum before restoring content. A divergent working file is retained separately. Only committed records authorize replay.
 
+6. The [recovery scheduler](../../internal/fs/recovery_worker.go) records an in-flight lease before publication. A cold start checks interrupted remote-backed items by identity, destination, version and content metadata before retry. A new item uses conditional creation. A resumed session also needs an unexpired checkpoint and matching server offset. The stored upload URL is confidential.
+7. Successful completion writes the latest receipt and optionally transfers snapshot ownership to [quota-managed history](../../internal/fs/recovery_store.go) in the same transaction that removes the head. History eviction only unlinks retired snapshots after commit. A receipt records the last verified publication for an item. A newer head takes precedence.
+8. The [stopped-cache command](../../internal/fs/recovery_command.go) requires exclusive database access and matching account and generation. Recovery actions use independent copies or publish a new generation. The original conflict remains blocked until a verified remote copy is available and the owner selects a resolution. The [operator guide](../4-testing/manual-crash-recovery-testing.md#inspect-a-stopped-cache) defines failure handling.
+
 Maintainers must review journal compatibility and the [rollback procedure](../4-testing/manual-crash-recovery-testing.md#rollback-and-reconciliation) before schema changes. The [evidence matrix](../updates/2026-12-23-save-review.md) limits the supported claims about live conditional operations.
 
 ### 3.1 Sequence Diagram
@@ -792,7 +796,7 @@ ETags play a crucial role in conflict detection when files are modified both loc
 
 **Required conflict resolution** under [UC-FS-003](../1-requirements/srs/4-use-cases.md#L57)
 
-Journalled saves currently stop publication on a detected conflict. The automatic timestamped conflict copy, notification and user choice remain [B010 work](../specs/001-recovery-and-status/tasks.md). Until verified, follow the [manual recovery procedure](../4-testing/manual-crash-recovery-testing.md#rollback-and-reconciliation). B017 must verify live replacement before rollout.
+Journalled saves pause publication, retain the original local name and fetch the competing revision into private recovery storage. Its timestamped name appears in the [recovery listing](../4-testing/manual-crash-recovery-testing.md#inspect-a-stopped-cache). The user exports the versions, selects one or supplies merged bytes. If the remote item is missing or unverifiable, preserve the local snapshot and leave the conflict visible. B017 still requires live replacement qualification.
 
 - Local version preserved with original name
 - Remote version downloaded as conflict copy
@@ -945,6 +949,8 @@ The instance cache contains the bbolt database `onemount.db`. These are the prin
 | `metadata_v2`, `delta` | Structured item metadata and incremental sync cursor. |
 | `uploads`, `downloads`, `offline_changes` | Separate transfer and legacy change tracking. A new journal commit retires superseded upload checkpoints for the affected IDs. |
 | `content/` | Mutable working files. |
+| `save-confirmed-v1`, `save-history-v1` | Latest publication receipt per remote ID and optional confirmed snapshots by generation. |
+| `legacy-recovery-v1` | Original unbound upload checkpoints, including malformed records. Preserve the full cache for review. |
 | `saved-revisions/` | Private snapshots, recovery copies and temporary staging files. Preserve together with the database. |
 
 ### 5.4 Data Validation Rules

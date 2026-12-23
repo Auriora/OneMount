@@ -63,9 +63,11 @@ type FileStatusDBusServerInterface interface {
 // The Filesystem handles file operations, caching, synchronization with OneDrive,
 // and offline mode functionality.
 type Filesystem struct {
-	saveConflicts sync.Map                  // uncommitted edits with a remote conflict
-	activeSaves   map[string]*UploadSession // guarded by saveMu
-	saveHeads     sync.Map                  // ID to immutable *saveRevision
+	recoveryAuthPaused bool // guarded by saveMu, local to this mount
+	recoveryAlerts     sync.Map
+	saveConflicts      sync.Map                  // uncommitted edits with a remote conflict
+	activeSaves        map[string]*UploadSession // guarded by saveMu
+	saveHeads          sync.Map                  // ID to immutable *saveRevision
 	// Serializes local cache changes, journal publication and ID transitions.
 	// Never held during an upload.
 	saveMu             sync.Mutex

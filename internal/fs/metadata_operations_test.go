@@ -259,18 +259,21 @@ func TestIT_FS_Metadata_RenameRecordsOfflineChange(t *testing.T) {
 		require.NoError(t, err)
 		require.NotNil(t, renamed)
 
-		changes := readOfflineChanges(t, filesystem)
-		require.NotEmpty(t, changes)
-		found := false
-		for _, change := range changes {
-			if change.ID == fileItem.ID {
-				found = true
-				require.Equal(t, "rename", change.Type)
-				break
-			}
-		}
-		if !found {
-			t.Fatalf("expected offline rename change for %s", fileItem.ID)
+		// A journalled rename must have exactly one replay owner.
+		head := filesystem.pendingSave(fileItem.ID)
+		require.NotNil(t, head)
+		require.NotNil(t, head.Move)
+		require.True(t, head.Move.MoveOnly)
+		require.Equal(t, "renamed-offline.txt", head.Entry.Name)
+		require.NoError(t, filesystem.db.View(func(tx *bolt.Tx) error {
+			var saved saveRevision
+			require.NoError(t, json.Unmarshal(tx.Bucket(saveBucket).Get([]byte(fileItem.ID)), &saved))
+			require.Equal(t, head.Generation, saved.Generation)
+			require.Equal(t, head.Move, saved.Move)
+			return nil
+		}))
+		for _, change := range readOfflineChanges(t, filesystem) {
+			require.NotEqual(t, fileItem.ID, change.ID)
 		}
 	})
 }

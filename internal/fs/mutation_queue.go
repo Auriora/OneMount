@@ -21,7 +21,7 @@ const (
 type mutationJob struct {
 	name string
 	id   string
-	work func() error
+	work func(context.Context) error
 }
 
 // startMutationQueue spins up bounded workers so FUSE entry points never block on Graph mutations.
@@ -72,8 +72,8 @@ func (f *Filesystem) queueRemoteDirCreate(parentID, tempID, name string) {
 		return
 	}
 
-	work := func() error {
-		item, err := graph.Mkdir(name, parentID, f.auth)
+	work := func(ctx context.Context) error {
+		item, err := graph.MkdirWithContext(ctx, name, parentID, f.auth)
 		if err != nil {
 			return err
 		}
@@ -84,15 +84,15 @@ func (f *Filesystem) queueRemoteDirCreate(parentID, tempID, name string) {
 		return f.promoteTempInode(tempID, item)
 	}
 
-	f.runMutationWithRetry("mkdir", tempID, work)
+	f.queueMutation("mkdir", tempID, work)
 }
 
 func (f *Filesystem) queueRemoteDelete(id string) {
 	if id == "" || isLocalID(id) || f.auth == nil {
 		return
 	}
-	f.runMutationWithRetry("delete", id, func() error {
-		if err := graph.Remove(id, f.auth); err != nil {
+	f.queueMutation("delete", id, func(ctx context.Context) error {
+		if err := graph.DeleteWithContext(ctx, "/me/drive/items/"+url.PathEscape(id), f.auth); err != nil {
 			return err
 		}
 		f.clearChildPendingRemote(id)
@@ -125,6 +125,9 @@ func (f *Filesystem) queueRemoteDeleteTestHook(id string) error {
 }
 
 func (f *Filesystem) runMutationWithRetry(operation, id string, fn func() error) {
+	f.queueMutation(operation, id, func(context.Context) error { return fn() })
+}
+func (f *Filesystem) queueMutation(operation, id string, fn func(context.Context) error) {
 	job := mutationJob{name: operation, id: id, work: fn}
 	if f.mutationQueue == nil {
 		// Fallback for tests or minimal constructors.
@@ -152,7 +155,13 @@ func (f *Filesystem) runMutationWithRetry(operation, id string, fn func() error)
 	}
 }
 
-func (f *Filesystem) runMutation(operation, id string, fn func() error) {
+func (f *Filesystem) runMutation(operation, id string, fn func(context.Context) error) {
+	parent := f.ctx
+	if parent == nil {
+		parent = context.Background()
+	}
+	ctx, pulse, stop := watchProgress(parent, func() { f.reportStall(id) })
+	defer stop()
 	const maxAttempts = 5
 	baseDelay := 200 * time.Millisecond
 	for attempt := 1; attempt <= maxAttempts; attempt++ {
@@ -163,7 +172,11 @@ func (f *Filesystem) runMutation(operation, id string, fn func() error) {
 			default:
 			}
 		}
-		if err := fn(); err != nil {
+		if err := fn(ctx); err != nil {
+			if ctx.Err() != nil {
+				return
+			}
+			pulse()
 			logging.Warn().
 				Str("mutation", operation).
 				Str("id", id).
@@ -173,7 +186,11 @@ func (f *Filesystem) runMutation(operation, id string, fn func() error) {
 			if attempt == maxAttempts {
 				return
 			}
-			time.Sleep(baseDelay * time.Duration(attempt))
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(baseDelay * time.Duration(attempt)):
+			}
 			continue
 		}
 		return
@@ -184,8 +201,8 @@ func (f *Filesystem) queueRemoteRename(remoteID, newParentID, newName string) {
 	if remoteID == "" || newName == "" || f.auth == nil || isLocalID(remoteID) {
 		return
 	}
-	f.runMutationWithRetry("rename", remoteID, func() error {
-		if err := graph.Rename(remoteID, newName, newParentID, f.auth); err != nil {
+	f.queueMutation("rename", remoteID, func(ctx context.Context) error {
+		if err := graph.RenameWithContext(ctx, remoteID, newName, newParentID, f.auth); err != nil {
 			return err
 		}
 		f.markHydratedState(remoteID)
@@ -244,6 +261,9 @@ func (f *Filesystem) promoteTempInode(tempID string, remoteItem *graph.DriveItem
 // collisions. Overwrites instead update the observed destination by ID.
 // Never delete a destination or retry a rename as an unconditional replace.
 func (u *UploadManager) sendSave(r *saveRevision, s *UploadSession) error {
+	return u.sendSaveContext(u.shutdownContext, r, s)
+}
+func (u *UploadManager) sendSaveContext(ctx context.Context, r *saveRevision, s *UploadSession) error {
 	m := r.Move
 	if m != nil && !isLocalID(s.ID) && (m.ReplacedID == "" || s.ID == r.Entry.ID) {
 		if s.BaseETag == "" || s.BaseETag == "*" {
@@ -254,12 +274,12 @@ func (u *UploadManager) sendSave(r *saveRevision, s *UploadSession) error {
 		if err != nil {
 			return err
 		}
-		body, err := graph.PatchWithContext(u.shutdownContext, path, u.auth, bytes.NewReader(patch), graph.MatchRevision(s.BaseETag))
+		body, err := graph.PatchWithContext(ctx, path, u.auth, bytes.NewReader(patch), graph.MatchRevision(s.BaseETag))
 		ambiguous := err != nil
 		if ambiguous {
 			// A lost response can mean the server applied the move. Never infer
 			// success from the name alone or from a cached directory listing.
-			body, err = graph.RequestWithContext(u.shutdownContext, path, u.auth, "GET", nil)
+			body, err = graph.RequestWithContext(ctx, path, u.auth, "GET", nil)
 			if err != nil {
 				return err
 			}
@@ -282,14 +302,14 @@ func (u *UploadManager) sendSave(r *saveRevision, s *UploadSession) error {
 		}
 		s.BaseETag = item.ETag
 	}
-	if err := s.UploadWithContext(u.shutdownContext, u.auth, nil); err != nil {
+	if err := s.UploadWithContext(ctx, u.auth, nil); err != nil {
 		return err
 	}
 	if m != nil && m.SourceID != "" && m.SourceID != s.ID {
 		if m.SourceETag == "" || m.SourceETag == "*" {
 			return errors.New("pending temporary file cleanup requires a remote revision")
 		}
-		_, err := graph.RequestWithContext(u.shutdownContext, "/me/drive/items/"+url.PathEscape(m.SourceID), u.auth, "DELETE", nil, graph.MatchRevision(m.SourceETag))
+		_, err := graph.RequestWithContext(ctx, "/me/drive/items/"+url.PathEscape(m.SourceID), u.auth, "DELETE", nil, graph.MatchRevision(m.SourceETag))
 		return err
 	}
 	return nil

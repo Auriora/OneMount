@@ -30,7 +30,7 @@ Repository instructions and durable requirements govern this work. Current sourc
 | Source | Role | Scope | Notes |
 |---|---|---|---|
 | `requirements.md` | Proposed outcomes | B007–B012 | Keep history optional |
-| `design.md` | Replay contract | Account and revision isolation | Resolve D001 before rollout |
+| `design.md` | Replay contract | Account and revision isolation | D001 preserves existing status clients |
 | `tasks.md` | Implementation order | Recovery and status | Check traceability before each task |
 
 ## Imported Sources

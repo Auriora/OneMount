@@ -824,6 +824,20 @@ func (m *MockGraphClient) AddMockItem(resource string, item *DriveItem) {
 	m.AddMockResponse(resource, body, http.StatusOK, nil)
 }
 
+// AppendMockChildren updates a fixture atomically while prefetch reads it.
+func (m *MockGraphClient) AppendMockChildren(parentID string, items ...*DriveItem) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	key := "/me/drive/items/" + parentID + "/children"
+	var payload driveChildren
+	if resp, ok := m.RequestResponses[key]; ok {
+		_ = json.Unmarshal(resp.Body, &payload)
+	}
+	payload.Children = append(payload.Children, items...)
+	body, _ := json.Marshal(payload)
+	m.RequestResponses[key] = MockResponse{Body: body, StatusCode: http.StatusOK}
+}
+
 // AddMockItems adds a predefined list of DriveItems for a children request
 func (m *MockGraphClient) AddMockItems(resource string, items []*DriveItem) {
 	// Defensive nil check

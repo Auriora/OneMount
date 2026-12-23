@@ -33,6 +33,19 @@ The following criteria refine FR-FS-002, FR-FS-006, FR-OFF-004 and NFR-REL-002/0
 
 A successful write accepts bytes for staging. Local acknowledgement and cloud confirmation are separate events. The [qualification record](../../updates/2026-12-23-save-review.md) identifies which paths were exercised.
 
+#### Save recovery acceptance
+
+These requirements extend the [document save contract](#document-save-acceptance) and [UC-FS-003](4-use-cases.md#L57). The [recovery guide](../../4-testing/manual-crash-recovery-testing.md#inspect-a-stopped-cache) describes operator actions.
+
+| ID | Required behavior |
+|---|---|
+| FR-REC-001 | Keep the failed generation and verified bytes after bounded retries. Resume a transfer only after checking owner, generation, expiry, remote base and accepted range. |
+| FR-REC-002 | Reconcile interrupted publication. Preserve ambiguous work for recovery. Quarantine legacy checkpoints without issuing remote operations and refuse unknown journal versions. |
+| FR-REC-003 | Isolate authentication errors to the affected account. Respect server retry delays and preserve concurrent edits on reconnect. |
+| FR-REC-004 | Expose pending, offline, failed, conflicting and confirmed saves across restart. Notify the user and offer private export, retry and explicit conflict resolution. Preserve the local name and a verified timestamped remote copy until resolution. |
+| FR-REC-005 | Detect active workers without progress, cancel affected requests and preserve diagnostics and pending bytes. Idle mounts must stay healthy. |
+| FR-REC-006 | Keep optional history disabled by default. Rotate confirmed snapshots within quota and restore by account and generation as a new save. Never displace pending work. |
+
 ### 3.1.2 Authentication
 
 | ID                                  | Requirement                                                | Priority    | Rationale                                   |

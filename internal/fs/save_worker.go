@@ -19,9 +19,18 @@ func (f *Filesystem) sessionFor(r *saveRevision) *UploadSession {
 	if id == "" {
 		id = e.ID
 	}
-	return &UploadSession{ID: id, OldID: e.ID, Name: e.Name, ParentID: e.ParentID, Size: e.Size,
+	s := &UploadSession{ID: id, OldID: e.ID, Name: e.Name, ParentID: e.ParentID, Size: e.Size,
 		Generation: r.Generation, BaseETag: e.ETag, ModTime: e.UpdatedAt, QuickXORHash: e.ContentHash,
 		ContentPath: filepath.Join(f.saveDir(), r.Snapshot), LastSuccessfulChunk: -1}
+	c := r.Recovery
+	if c.URL != "" && c.Expires.After(time.Now()) && c.Offset > 0 && c.Offset < e.Size && c.Offset%uploadChunkSize == 0 {
+		s.UploadURL = c.URL
+		s.ExpirationDateTime = c.Expires
+		s.CanResume = true
+		s.BytesUploaded = c.Offset
+		s.LastSuccessfulChunk = int(c.Offset/uploadChunkSize) - 1
+	}
+	return s
 }
 
 // startSaves runs on the manager ticker. There can be only one remote
@@ -33,10 +42,16 @@ func (u *UploadManager) startSaves() {
 	}
 	f.saveMu.Lock()
 	defer f.saveMu.Unlock()
+	if f.recoveryAuthPaused {
+		return
+	}
 	f.saveHeads.Range(func(key, value any) bool {
 		id := key.(string)
 		r := value.(*saveRevision)
-		if r.Conflict != "" || f.activeSaves[id] != nil || isLocalID(r.Entry.ParentID) {
+		if r.Conflict != "" && (r.RemoteCopy != nil || r.Snapshot == "" || (isLocalID(id) && (r.Entry.RemoteID == "" || isLocalID(r.Entry.RemoteID)))) {
+			return true
+		}
+		if r.Recovery.Failed || time.Now().Before(r.Recovery.After) || f.activeSaves[id] != nil || isLocalID(r.Entry.ParentID) {
 			return true
 		}
 		if !u.tryIncrementInFlight() {
@@ -45,14 +60,28 @@ func (u *UploadManager) startSaves() {
 		if f.activeSaves == nil {
 			f.activeSaves = make(map[string]*UploadSession)
 		}
+		// Persist the lease before sending. A crash leaves a signal that
+		// the expected remote version may already have changed.
+		if r.Conflict == "" {
+			claimed := *r
+			claimed.Recovery.InFlight = true
+			claimed.Recovery.Offline = false
+			if err := f.replaceHead(&claimed); err != nil {
+				u.decrementInFlight()
+				f.MarkFileError(id, err)
+				return true
+			}
+		}
 		session := f.sessionFor(r)
 		f.activeSaves[id] = session
-		f.SetFileStatus(id, FileStatusInfo{Status: StatusSyncing, Timestamp: time.Now()})
+		if r.Conflict == "" {
+			f.SetFileStatus(id, FileStatusInfo{Status: StatusSyncing, Timestamp: time.Now()})
+		}
 		u.workerWg.Add(1)
 		go func() {
 			defer u.workerWg.Done()
 			defer u.decrementInFlight()
-			err := u.sendSave(r, session)
+			err := u.runSave(f, r, session)
 			f.completeSave(r, session, err)
 		}()
 		return true
@@ -72,6 +101,10 @@ func (f *Filesystem) completeSave(sent *saveRevision, session *UploadSession, up
 		return
 	}
 	if head.Conflict != "" {
+		if sent.Conflict != "" && head.Generation == sent.Generation && uploadErr != nil {
+			f.failSave(head, uploadErr)
+			return
+		}
 		f.restoreStatus(head)
 		return
 	}
@@ -82,12 +115,16 @@ func (f *Filesystem) completeSave(sent *saveRevision, session *UploadSession, up
 			}
 			return
 		}
-		f.MarkFileError(id, uploadErr)
+		if sent.Generation == head.Generation {
+			f.failSave(head, uploadErr)
+		} else {
+			f.restoreStatus(head)
+		}
 		return
 	}
 	inode := f.GetID(id)
 	if inode == nil || session.ID == "" || session.ETag == "" {
-		f.MarkFileError(id, fmt.Errorf("unconfirmed upload identity"))
+		f.failSave(head, fmt.Errorf("unconfirmed upload identity"))
 		return
 	}
 	next := *head
@@ -102,6 +139,7 @@ func (f *Filesystem) completeSave(sent *saveRevision, session *UploadSession, up
 			return
 		}
 	}
+	var discard []string
 	err := f.db.Update(func(tx *bolt.Tx) error {
 		b := tx.Bucket(saveBucket)
 		var current saveRevision
@@ -109,6 +147,9 @@ func (f *Filesystem) completeSave(sent *saveRevision, session *UploadSession, up
 			return fmt.Errorf("save head changed during completion")
 		}
 		if latest {
+			if err := recordConfirmation(tx, next, session.ID, &discard); err != nil {
+				return err
+			}
 			return b.Delete([]byte(id))
 		}
 		data, err := json.Marshal(next)
@@ -136,7 +177,11 @@ func (f *Filesystem) completeSave(sent *saveRevision, session *UploadSession, up
 	if latest && sent.Move != nil && sent.Move.Backup != "" {
 		_ = os.Remove(filepath.Join(f.saveDir(), sent.Move.Backup))
 	}
-	if sent.Snapshot != "" {
+	if err = f.discardConfirmed(discard); err != nil {
+		f.MarkFileError(inode.ID(), err)
+		return
+	}
+	if !latest && sent.Snapshot != "" {
 		if err = os.Remove(session.ContentPath); err != nil && !os.IsNotExist(err) {
 			f.MarkFileError(inode.ID(), err)
 			return

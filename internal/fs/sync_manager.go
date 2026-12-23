@@ -123,6 +123,11 @@ func (sm *SyncManager) getOfflineChangesWithRetry(ctx context.Context) ([]*Offli
 
 // processChangeWithRetry processes a single offline change with retry logic and conflict detection
 func (sm *SyncManager) processChangeWithRetry(ctx context.Context, change *OfflineChange, result *SyncResult) error {
+	// The durable journal is the only publisher of these edits. A legacy
+	// reconnect callback must not bypass a paused generation or conflict.
+	if sm.fs.saveForRemote(change.ID) != nil {
+		return nil
+	}
 	logCtx := logging.NewLogContextWithRequestAndUserID("process_change")
 	logCtx = logCtx.WithComponent("fs").WithMethod("processChangeWithRetry")
 	logCtx = logCtx.With("changeID", change.ID).With("changeType", change.Type)

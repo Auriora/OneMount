@@ -2,9 +2,8 @@
 package helpers
 
 import (
-	"encoding/json"
 	"fmt"
-	"net/http"
+
 	"os"
 	"reflect"
 	"testing"
@@ -29,25 +28,6 @@ type FSTestFixture struct {
 	FS interface{}
 	// Additional data for the test
 	Data map[string]interface{}
-}
-
-type driveChildrenPayload struct {
-	Children []*graph.DriveItem `json:"value"`
-	NextLink string             `json:"@odata.nextLink,omitempty"`
-}
-
-func appendChildItems(mockClient *graph.MockGraphClient, parentID string, items ...*graph.DriveItem) {
-	resource := "/me/drive/items/" + parentID + "/children"
-	payload := driveChildrenPayload{}
-	if resp, ok := mockClient.RequestResponses[resource]; ok && len(resp.Body) > 0 {
-		_ = json.Unmarshal(resp.Body, &payload)
-	}
-	payload.Children = append(payload.Children, items...)
-	body, _ := json.Marshal(payload)
-	mockClient.RequestResponses[resource] = graph.MockResponse{
-		Body:       body,
-		StatusCode: http.StatusOK,
-	}
 }
 
 // SetupFSTest sets up a common filesystem test environment.
@@ -164,7 +144,7 @@ func CreateMockDirectory(mockClient *graph.MockGraphClient, parentID, dirName, d
 	mockClient.AddMockItem("/me/drive/items/"+dirID, dirItem)
 	mockClient.AddMockItems("/me/drive/items/"+dirID+"/children", []*graph.DriveItem{})
 
-	appendChildItems(mockClient, parentID, dirItem)
+	mockClient.AppendMockChildren(parentID, dirItem)
 
 	return dirItem
 }
@@ -207,7 +187,7 @@ func CreateMockFile(mockClient *graph.MockGraphClient, parentID, fileName, fileI
 	mockClient.AddMockResponse(contentResource, []byte(content), 200, nil)
 
 	// Get the parent's children
-	appendChildItems(mockClient, parentID, fileItem)
+	mockClient.AppendMockChildren(parentID, fileItem)
 
 	return fileItem
 }

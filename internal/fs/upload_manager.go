@@ -416,8 +416,13 @@ func (u *UploadManager) uploadLoop(duration time.Duration) {
 							Str("name", session.Name).
 							Msg("File remains accessible locally with unsynchronized changes.")
 
-						// Remove the session from tracking
-						u.finishUpload(session.ID)
+							// Stop scheduling, but keep the checkpoint for recovery.
+						u.mutex.Lock()
+						if u.sessions[id] == session {
+							delete(u.sessions, id)
+							delete(u.sessionPriorities, id)
+						}
+						u.mutex.Unlock()
 					} else {
 						logging.Warn().
 							Str("id", session.ID).

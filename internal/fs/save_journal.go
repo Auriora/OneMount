@@ -22,6 +22,8 @@ import (
 var saveBucket = []byte("save-heads-v1")
 
 type saveRevision struct {
+	Recovery   recoveryState
+	RemoteCopy *conflictCopy
 	Conflict   string
 	Move       *saveMove
 	Entry      metadata.Entry
@@ -141,6 +143,7 @@ func (f *Filesystem) publishSave(r *saveRevision) error {
 	}
 	if old := f.pendingSave(id); old != nil && old.Conflict != "" {
 		r.Conflict = old.Conflict
+		r.RemoteCopy = old.RemoteCopy
 	}
 	if r.Conflict != "" {
 		r.Entry.State = metadata.ItemStateConflict
@@ -202,6 +205,7 @@ func (f *Filesystem) commitSave(inode *Inode) error {
 	if err != nil {
 		return err
 	}
+	r.Recovery.Offline = f.IsOffline()
 	if previous != nil {
 		if previous.Move != nil {
 			move := *previous.Move
@@ -253,7 +257,7 @@ func (f *Filesystem) recoverSaves() error {
 			if r.Move != nil && r.Move.Backup != "" && (!validSaveName(r.Move.Backup) || !strings.HasPrefix(r.Move.Backup, "revision-")) {
 				return fmt.Errorf("invalid replacement backup")
 			}
-			if r.Entry.ID != string(k) || !validSaveName(r.Entry.ID) || (r.Move == nil || !r.Move.MoveOnly) && (!validSaveName(r.Snapshot) || !strings.HasPrefix(r.Snapshot, "revision-")) || r.Generation == 0 || !strings.EqualFold(r.Account, f.auth.Account) {
+			if r.Entry.ID != string(k) || !validSaveName(r.Entry.ID) || (r.Move == nil || !r.Move.MoveOnly) && (!validSaveName(r.Snapshot) || !strings.HasPrefix(r.Snapshot, "revision-")) || r.Generation == 0 || r.Recovery.Attempts < 0 || r.Recovery.Attempts > 3 || !strings.EqualFold(r.Account, f.auth.Account) {
 				return fmt.Errorf("invalid or foreign save record")
 			}
 			heads = append(heads, r)
@@ -279,6 +283,7 @@ func (f *Filesystem) recoverSaves() error {
 		if r.Move != nil && r.Move.MoveOnly {
 			f.saveHeads.Store(id, r)
 			f.installMove(r, f.inodeFromMetadataEntry(&r.Entry))
+			f.restoreStatus(r)
 			continue
 		}
 		// Verify a private copy before replacing any working file. Retain a

@@ -831,6 +831,13 @@ func setupLogging(config *common.Config, daemon bool) error {
 }
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "recover" {
+		if err := fs.RecoveryCommand(os.Args[2:], os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	// Initialize with a basic logger that outputs to stderr
 	// This will be replaced after loading the configuration
 	logging.DefaultLogger = logging.New(logging.NewConsoleWriterWithOptions(os.Stderr, logging.HumanReadableTimeFormat))

@@ -15,13 +15,13 @@ P0 blocks a production writing recommendation. P1 covers resilience and verifica
 
 ## Save qualification
 
-B001–B006 are done for the [reviewed save scope](../updates/2026-12-23-save-review.md). The [acceptance criteria](../1-requirements/srs/3-specific-requirements.md#document-save-acceptance) and [recovery procedure](../4-testing/manual-crash-recovery-testing.md) remain authoritative. Release qualification continues under the following items, owned by OneMount maintainers.
+B001–B006 are done for the [reviewed save scope](../updates/2026-12-23-save-review.md). The [acceptance criteria](../1-requirements/srs/3-specific-requirements.md#document-save-acceptance) and [recovery procedure](../4-testing/manual-crash-recovery-testing.md) remain authoritative. B007–B012 cover the [verified recovery scope](../updates/2026-12-23-recovery-status.md). Release qualification continues under the following items, owned by OneMount maintainers.
 
 | Route | Remaining evidence |
 |---|---|
-| B007–B010 | Retry exhaustion, legacy transfer migration, interrupted conflict persistence, offline startup, export, incompatible binary rollback, authentication and visible pending state |
+| B017, B018 | Verify cold offline startup, account migration, real sign-in and refresh, forced unmount, reboot and binary rollback with representative older caches |
 | B013–B017 | Storage for snapshots and abandoned revisions, memory and swap pressure, lock latency, interruption and seven-day soak |
-| B010 | Complete UC-FS-003 with durable timestamped remote copies, user notification, selection or manual merge and verification across restart |
+| B017, B021 | Verify desktop client integrations, remote deletion and ambiguous replacements against supported live accounts |
 | B017 | Spec 000 D001 live conditional replacement by account type, concurrent edits, ambiguous responses, multi-chunk publication and a continuous editor-to-cloud run |
 | B018, B021, B024, B032 | Account isolation and sign-in, unfinished large-file serialization test, sensitive diagnostic handling and authentication alternatives |
 
@@ -35,12 +35,12 @@ B001–B006 are done for the [reviewed save scope](../updates/2026-12-23-save-re
 | B004 | done | Replace documents safely through temporary files without early deletion | P0 | R001 | docs/1-requirements/srs/3-specific-requirements.md#document-save-acceptance |
 | B005 | done | Protect dirty content on reopen, remote change, conflict and eviction | P0 | R001 | docs/1-requirements/srs/3-specific-requirements.md#document-save-acceptance |
 | B006 | done | Reproduce OnlyOffice save, close, copy and reopen with real files | P0 | R001 | docs/1-requirements/srs/3-specific-requirements.md#document-save-acceptance |
-| B007 | promoted | Retain failed uploads after retry exhaustion and resume interrupted transfers | P0 | R002 | docs/specs/001-recovery-and-status/requirements.md |
-| B008 | promoted | Replay after crash, forced unmount or reboot without losing pending revisions | P0 | R002 | docs/specs/001-recovery-and-status/requirements.md |
-| B009 | promoted | Recover from connectivity changes, false offline detection and expired authentication | P0 | R002 | docs/specs/001-recovery-and-status/requirements.md |
-| B010 | promoted | Expose unsynced, failed and conflicting saves through desktop and persistent status | P0 | R002 | docs/specs/001-recovery-and-status/requirements.md |
-| B011 | promoted | Detect a stalled mount, preserve diagnostics and allow safe recovery | P1 | R002 | docs/specs/001-recovery-and-status/requirements.md |
-| B012 | promoted | Offer bounded local revision history and restore as a new save | P1 | R002 | docs/specs/001-recovery-and-status/requirements.md |
+| B007 | done | Retain failed uploads after retry exhaustion and resume interrupted transfers | P0 | R002 | docs/1-requirements/srs/3-specific-requirements.md#save-recovery-acceptance |
+| B008 | done | Replay after crash, forced unmount or reboot without losing pending revisions | P0 | R002 | docs/1-requirements/srs/3-specific-requirements.md#save-recovery-acceptance |
+| B009 | done | Recover from connectivity changes, false offline detection and expired authentication | P0 | R002 | docs/1-requirements/srs/3-specific-requirements.md#save-recovery-acceptance |
+| B010 | done | Expose unsynced, failed and conflicting saves through desktop and persistent status | P0 | R002 | docs/1-requirements/srs/3-specific-requirements.md#save-recovery-acceptance |
+| B011 | done | Detect a stalled mount, preserve diagnostics and allow safe recovery | P1 | R002 | docs/1-requirements/srs/3-specific-requirements.md#save-recovery-acceptance |
+| B012 | done | Offer bounded local revision history and restore as a new save | P1 | R002 | docs/1-requirements/srs/3-specific-requirements.md#save-recovery-acceptance |
 | B013 | promoted | Limit aggregate transfer memory across queued and running work, including large files | P1 | R003 | docs/specs/002-resource-pressure/requirements.md |
 | B014 | promoted | Reserve disk space and protect outstanding edits during cache cleanup | P1 | R003 | docs/specs/002-resource-pressure/requirements.md |
 | B015 | promoted | Distinguish editor termination from mount failure under memory and swap pressure | P1 | R003 | docs/specs/002-resource-pressure/requirements.md |

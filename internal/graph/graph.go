@@ -132,7 +132,12 @@ type Header struct {
 	key, value string
 }
 
-// MatchRevision restricts a write to the observed remote item version.
+// ByteRange requests an inclusive fragment of a document.
+func ByteRange(start, end uint64) Header {
+	return Header{"Range", fmt.Sprintf("bytes=%d-%d", start, end)}
+}
+
+// MatchRevision restricts a request to the observed remote item version.
 func MatchRevision(tag string) Header { return Header{"If-Match", tag} }
 
 // OnlyIfAbsent prevents creating a new file over an existing document.
@@ -181,6 +186,12 @@ func executeRequest(ctx context.Context, request *http.Request, auth *Auth, logC
 		logging.LogErrorAsWarnWithContext(err, logCtx, "Error closing response body")
 	}
 
+	if conditionalWrite(request) && response.StatusCode >= 400 {
+		if response.StatusCode == 409 || response.StatusCode == 412 || response.StatusCode == 404 {
+			return nil, ErrRevisionConflict
+		}
+		return nil, SaveResponseError(response)
+	}
 	// Handle authentication errors
 	if response.StatusCode == 401 {
 		var err graphError
@@ -217,9 +228,6 @@ func executeRequest(ctx context.Context, request *http.Request, auth *Auth, logC
 	}
 
 	// Handle error responses
-	if conditionalWrite(request) && (response.StatusCode == http.StatusConflict || response.StatusCode == http.StatusPreconditionFailed || response.StatusCode == http.StatusNotFound) {
-		return nil, ErrRevisionConflict
-	}
 	if response.StatusCode >= 400 {
 		// something was wrong with the request
 		logging.LogDebugWithContext(logCtx, "Request failed with error status code")
