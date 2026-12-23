@@ -18,6 +18,21 @@ This section details the specific functional and non-functional requirements of 
 | <a id="frFs008">**FR-FS-008**</a> | The system shall use Microsoft Graph API's direct thumbnail endpoint to retrieve thumbnails without downloading the original file. | Should-have | Optimizes performance and reduces bandwidth usage by retrieving thumbnails directly from the API. |
 | <a id="frFs009">**FR-FS-009**</a> | The system shall use subscription-based change notifications to receive real-time updates from OneDrive. | Should-have | Improves performance and reduces API calls by receiving push notifications instead of polling for changes. |
 
+#### Document save acceptance
+
+The following criteria refine FR-FS-002, FR-FS-006, FR-OFF-004 and NFR-REL-002/003 for regular documents. Maintainers must update the [journal design](../../2-architecture/software-design-specification.md#document-save-journal) and [recovery checks](../../4-testing/manual-crash-recovery-testing.md) when changing this contract.
+
+| ID | Required behavior |
+|---|---|
+| FR-SAVE-001 | Surface write, short write, sync, journal admission and close failures to the caller. A subsequent resize or successful close must not conceal a failed write. |
+| FR-SAVE-002 | Acknowledge a dirty flush or fsync only after committing recoverable bytes and replay intent locally, online or offline. After process exit, restore the latest acknowledged revision unless explicitly discarded or superseded. |
+| FR-SAVE-003 | Keep later edits pending when an earlier upload completes. Only verified completion of the current revision may mark the file synchronized. |
+| FR-SAVE-004 | Preserve the original or committed successor across interrupted temporary-file replacement. Keep an unconfirmed remote operation visible and recoverable. |
+| FR-SAVE-005 | Reopen and copy the latest local edit despite stale metadata, conflicting changes or cache pressure. Protect pending bytes from hydration and eviction. Preserve a competing remote version separately. |
+| FR-SAVE-006 | Qualify document editing with real DOCX and XLSX saves, editor close and reopen, external copies and independent cloud downloads. Verify the unique edit and compare full bytes. On injected failure, inspect the editor response and verify the prior recoverable version. |
+
+A successful write accepts bytes for staging. Local acknowledgement and cloud confirmation are separate events. The [qualification record](../../updates/2026-12-23-save-review.md) identifies which paths were exercised.
+
 ### 3.1.2 Authentication
 
 | ID                                  | Requirement                                                | Priority    | Rationale                                   |

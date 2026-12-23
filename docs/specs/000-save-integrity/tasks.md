@@ -9,7 +9,7 @@ last_reviewed: 2026-12-23
 
 # Tasks
 
-Read [requirements](requirements.md) and [design](design.md) together. See the [implementation evidence](../../updates/2026-12-23-save-integrity.md#verification) for T001–T005. See the [T006 editor and OneDrive results](../../updates/2026-12-23-onlyoffice-save.md#verification). Release review remains open.
+Read [requirements](requirements.md) and [design](design.md) together. See the [implementation evidence](../../updates/2026-12-23-save-integrity.md#verification) for T001–T005. See the [T006 editor and OneDrive results](../../updates/2026-12-23-onlyoffice-save.md#verification). The [T007 review](../../updates/2026-12-23-save-review.md) covers local saves. Release review remains open.
 
 Keep test inputs independent of the production mount. Repeat the mounted and callback tests after changes to status lookup or descriptor ownership.
 
@@ -28,7 +28,7 @@ Validate write failures through a mounted filesystem as well as direct method te
   - Files: `internal/fs/file_operations.go`, `internal/fs/content_cache.go`, `internal/fs/file_status.go`, `internal/fs/flush_errors_test.go`
   - Approach: Propagate the first errno through Flush and Fsync, keep dirty state until commit and retain failed content for export.
   - Acceptance: Inject write, short write, fd sync, queue and close failures. Each failing operation returns the corresponding FUSE error and close cannot erase an earlier failure. Successful close cannot mask failed queue admission.
-  - Evidence: Docker callback and mounted FUSE fault matrix passed. TestUT_SaveWriteErrors, TestUT_FS_FlushPreservesErrors, TestIT_FS_SaveFailedWrites and TestIT_FS_FlushReturnsCacheFailure cover short writes, ENOSPC, sync, queue, close and first error across two handles.
+  - Evidence: Docker callback and mounted FUSE fault matrix passed. TestUT_SaveWriteErrors, TestUT_FS_FlushPreservesErrors, TestIT_FS_SaveFailedWrites and TestIT_FS_FlushReturnsCacheFailure cover short writes, ENOSPC, sync, queue, close and first error across two handles. See docs/updates/2026-12-23-save-integrity.md#verification for the observed results at 18798d3.
 
 - [x] T002 Commit local bytes and replay intent durably before acknowledging saves, including offline
   - Depends on: T001
@@ -37,7 +37,7 @@ Validate write failures through a mounted filesystem as well as direct method te
   - Files: `internal/fs/file_operations.go`, `internal/fs/upload_manager.go`, `internal/fs/save_journal.go`, `internal/fs/save_journal_test.go`
   - Approach: Stage immutable bytes before the database transaction and recover abandoned staging separately from committed records.
   - Acceptance: Cut power-equivalent execution at each local commit boundary online and offline. Any acknowledged revision reopens byte-for-byte after restart. Serialization, database or directory sync failure prevents acknowledgement.
-  - Evidence: TestIT_FS_SaveCrashMatrix passed 16 online/offline process exits at copy, file sync, publish, directory sync, serialization, transaction, commit and acknowledgement. TestUT_SaveRollback passed injected failures and duplicate empty-file sync.
+  - Evidence: TestIT_FS_SaveCrashMatrix passed 16 online/offline process exits at copy, file sync, publish, directory sync, serialization, transaction, commit and acknowledgement. TestUT_SaveRollback passed injected failures and duplicate empty-file sync. See docs/updates/2026-12-23-save-integrity.md#verification for the observed results at 18798d3.
 
 - [x] T003 Serialize repeated saves by revision and keep newer work pending
   - Depends on: T002
@@ -46,7 +46,7 @@ Validate write failures through a mounted filesystem as well as direct method te
   - Files: `internal/fs/upload_manager.go`, `internal/fs/upload_session.go`, `internal/fs/save_worker.go`, `internal/fs/save_worker_test.go`
   - Approach: Compare generation on completion, enqueue the latest pending revision and retain superseded content until its successor is safe.
   - Acceptance: Delay completion of A while saving B and C. After reconnect the independent download equals C. A late completion cannot clear B or C or mark them synced.
-  - Evidence: TestIT_FS_SaveGenerations passed delayed A, offline B and C, reconnect and duplicate late A completion with 1 byte and a multi-chunk 10 MiB + 3 stream. Independent server reads returned A then C.
+  - Evidence: TestIT_FS_SaveGenerations passed delayed A, offline B and C, reconnect and duplicate late A completion with 1 byte and a multi-chunk 10 MiB + 3 stream. Independent server reads returned A then C. See docs/updates/2026-12-23-save-integrity.md#verification for the observed results at 18798d3.
 
 - [x] T004 Replace documents safely through temporary files without early deletion
   - Depends on: T003
@@ -64,7 +64,7 @@ Validate write failures through a mounted filesystem as well as direct method te
   - Files: `internal/fs/file_operations.go`, `internal/fs/delta.go`, `internal/fs/cache.go`, `internal/fs/save_protection.go`, `internal/fs/save_protection_test.go`
   - Approach: Check pending generations before checksum fallback, hydration, invalidation and deletion. Use conditional upload and keep both on conflict.
   - Acceptance: Deliver stale metadata, remote edit or delete during local modification. Reopen and copy return the latest local bytes. Conflicting remote content is preserved separately and cache eviction skips dirty data.
-  - Evidence: TestIT_FS_SaveProtection and TestIT_FS_SaveConditionalConflict passed mounted reopen and copy, stale metadata, edit, deletion, pre-sync delta, hydration refusal, eviction, conflict replay and independent server readback. TestUT_SaveCacheMiss and TestUT_SaveMissingRevision passed with the race detector.
+  - Evidence: TestIT_FS_SaveProtection and TestIT_FS_SaveConditionalConflict passed mounted reopen and copy, stale metadata, edit, deletion, pre-sync delta, hydration refusal, eviction, conflict replay and independent server readback. TestUT_SaveCacheMiss and TestUT_SaveMissingRevision passed with the race detector. See docs/updates/2026-12-23-save-integrity.md#verification for the observed results at 18798d3.
 
 - [x] T006 Reproduce OnlyOffice save, close, copy and reopen with real files
   - Depends on: T005
@@ -77,9 +77,9 @@ Validate write failures through a mounted filesystem as well as direct method te
 
 ## Review and promotion
 
-- [ ] T007 Review evidence and promote verified behavior
+- [x] T007 Review evidence and promote verified behavior
   - Depends on: T006
   - Requirement: Requirement 1, Requirement 2, Requirement 3, Requirement 4, Requirement 5, Requirement 6
-  - Files: `docs/1-requirements/srs/3-specific-requirements.md`, `docs/2-architecture/software-design-specification.md`, `docs/3-implementation/offline-functionality.md`, `docs/4-testing/manual-crash-recovery-testing.md`
+  - Files: `internal/fs/save_recovery_test.go`, `docs/1-requirements/srs/3-specific-requirements.md`, `docs/2-architecture/software-design-specification.md`, `docs/3-implementation/offline-functionality.md`, `docs/4-testing/manual-crash-recovery-testing.md`
   - Acceptance: Reviewers check fault evidence, privacy and rollback. Update the backlog and roadmap with verified outcomes and explicitly route residuals.
-  - Evidence: Pending. Reviewed coverage matrix, documentation diff and recovery exercise.
+  - Evidence: Reviewed T001–T006 through d9a766c, privacy and rollback. All 12 focused Docker race tests passed including TestIT_FS_SaveRecoveryExercise. Updated all four durable targets and routed remaining release checks to R002–R004, including D001 under B017. See docs/updates/2026-12-23-save-review.md.

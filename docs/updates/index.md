@@ -2,6 +2,7 @@
 
 Newest entries first.
 
+- **2026-12-23** – [Document save evidence and rollback review](./2026-12-23-save-review.md)
 - **2026-12-23** – [OnlyOffice document saves on OneMount](./2026-12-23-onlyoffice-save.md)
 - **2026-12-23** – [Durable saves and recovery in spec 000](./2026-12-23-save-integrity.md)
 

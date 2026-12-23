@@ -304,6 +304,18 @@ Config --> Inode : configures
 
 ## 3. Sequence & Collaboration Diagrams
 
+### Document save journal
+
+The [save requirements](../1-requirements/srs/3-specific-requirements.md#document-save-acceptance) govern regular documents. The following path takes precedence over general cache and upload diagrams for dirty files.
+
+1. [Write and flush](../../internal/fs/file_operations.go) use the working file in the instance cache. Directory refresh preserves the open inode. A failed write remains visible across handles and prevents a following nonzero resize from changing the working file. An explicit new truncation to zero can start a fresh edit.
+2. [Local commit](../../internal/fs/save_journal.go) syncs the working file, streams a private snapshot with its size and QuickXORHash, syncs the snapshot, links its unique name and syncs the containing directory. A synchronous bbolt transaction publishes the head and generation. An unchanged flush reuses it. The mount mutex serializes these operations and can delay unrelated writers during large copies.
+3. [File replacement](../../internal/fs/save_rename.go) commits the destination name, prior identity and available recovery copy before switching local mappings. A metadata-only move carries no content snapshot. Directory moves still use the mutation queue. Explicit unlink can cancel a new local creation before upload. A pending replacement, conflict, active transfer or pending remote-backed document returns EBUSY.
+4. The [worker](../../internal/fs/save_worker.go) streams outside the mutex, with one active generation per item. It requires a base ETag for updates or an absent destination for creation. A predecessor may supply the next base ETag. Completion compares the persisted generation before clearing a head. A later unsaved edit remains dirty. Content confirmation requires the returned ID, ETag, size and checksum. [Conditional moves](../../internal/fs/mutation_queue.go) check the name, parent and identity after an ambiguous response.
+5. [Conflict protection](../../internal/fs/save_protection.go) guards local reads, hydration, eviction and delta processing. A competing edit or deletion stops automatic publication. The local snapshot remains available and an existing remote version stays in OneDrive. Recovery checks account, length and checksum before restoring content. A divergent working file is retained separately. Only committed records authorize replay.
+
+Maintainers must review journal compatibility and the [rollback procedure](../4-testing/manual-crash-recovery-testing.md#rollback-and-reconciliation) before schema changes. The [evidence matrix](../updates/2026-12-23-save-review.md) limits the supported claims about live conditional operations.
+
 ### 3.1 Sequence Diagram
 The following sequence diagram illustrates the file access workflow in OneMount:
 
@@ -922,35 +934,15 @@ onemount's data model consists of several key entities that represent the filesy
   - Associated with one Inode
 
 ### 5.3 Database Schema
-onemount uses BBolt, an embedded key/value database, to store metadata. The database schema is organized as follows:
+The instance cache contains the bbolt database `onemount.db`. These are the principal records for recovery. See [cache initialization](../../internal/fs/cache.go) for the full storage layout.
 
-```plantuml
-@startuml
-entity "Inodes" as inodes {
-  *id : string <<PK>>
-  --
-  *data : []byte
-}
-
-entity "DeltaLinks" as deltalinks {
-  *key : string <<PK>>
-  --
-  *value : string
-}
-
-entity "Uploads" as uploads {
-  *id : string <<PK>>
-  --
-  *data : []byte
-}
-
-entity "Config" as config {
-  *key : string <<PK>>
-  --
-  *value : []byte
-}
-@enduml
-```
+| Bucket or directory | Responsibility |
+|---|---|
+| `save-heads-v1` | One pending record per original item ID. Contains account, generation, edit number, metadata, base revision, snapshot name and optional replacement or conflict state. |
+| `metadata_v2`, `delta` | Structured item metadata and incremental sync cursor. |
+| `uploads`, `downloads`, `offline_changes` | Separate transfer and legacy change tracking. A new journal commit retires superseded upload checkpoints for the affected IDs. |
+| `content/` | Mutable working files. |
+| `saved-revisions/` | Private snapshots, recovery copies and temporary staging files. Preserve together with the database. |
 
 ### 5.4 Data Validation Rules
 onemount implements several data validation rules to ensure data integrity:

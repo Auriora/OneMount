@@ -13,16 +13,27 @@ Use this index for intake and disposition, the [roadmap](../roadmap/README.md) f
 
 P0 blocks a production writing recommendation. P1 covers resilience and verification. P2 and P3 identify improvements and exploratory scope. Priorities are proposed. Promoted means a draft specification exists. An open ticket or a historical failure alone does not establish a current defect.
 
+## Save qualification
+
+B001–B006 are done for the [reviewed save scope](../updates/2026-12-23-save-review.md). The [acceptance criteria](../1-requirements/srs/3-specific-requirements.md#document-save-acceptance) and [recovery procedure](../4-testing/manual-crash-recovery-testing.md) remain authoritative. Release qualification continues under the following items, owned by OneMount maintainers.
+
+| Route | Remaining evidence |
+|---|---|
+| B007–B010 | Retry exhaustion, legacy transfer migration, interrupted conflict persistence, offline startup, export, incompatible binary rollback, authentication and visible pending state |
+| B013–B017 | Storage for snapshots and abandoned revisions, memory and swap pressure, lock latency, interruption and seven-day soak |
+| B017 | D001 live conditional replacement by account type, concurrent edits, ambiguous responses, multi-chunk publication and a continuous editor-to-cloud run |
+| B018, B021, B024, B032 | Account isolation and sign-in, unfinished large-file serialization test, sensitive diagnostic handling and authentication alternatives |
+
 ## Items
 
 | ID | Status | Topic | Priority | Roadmap | Source |
 |---|---|---|---|---|---|
-| B001 | promoted | Report write, sync, queue and close errors to the editor | P0 | R001 | docs/specs/000-save-integrity/requirements.md |
-| B002 | promoted | Commit local bytes and replay intent durably before acknowledging saves, including offline | P0 | R001 | docs/specs/000-save-integrity/requirements.md |
-| B003 | promoted | Serialize repeated saves by revision and keep newer work pending | P0 | R001 | docs/specs/000-save-integrity/requirements.md |
-| B004 | promoted | Replace documents safely through temporary files without early deletion | P0 | R001 | docs/specs/000-save-integrity/requirements.md |
-| B005 | promoted | Protect dirty content on reopen, remote change, conflict and eviction | P0 | R001 | docs/specs/000-save-integrity/requirements.md |
-| B006 | promoted | Reproduce OnlyOffice save, close, copy and reopen with real files | P0 | R001 | docs/specs/000-save-integrity/requirements.md |
+| B001 | done | Report write, sync, queue and close errors to the editor | P0 | R001 | docs/1-requirements/srs/3-specific-requirements.md#document-save-acceptance |
+| B002 | done | Commit local bytes and replay intent durably before acknowledging saves, including offline | P0 | R001 | docs/1-requirements/srs/3-specific-requirements.md#document-save-acceptance |
+| B003 | done | Serialize repeated saves by revision and keep newer work pending | P0 | R001 | docs/1-requirements/srs/3-specific-requirements.md#document-save-acceptance |
+| B004 | done | Replace documents safely through temporary files without early deletion | P0 | R001 | docs/1-requirements/srs/3-specific-requirements.md#document-save-acceptance |
+| B005 | done | Protect dirty content on reopen, remote change, conflict and eviction | P0 | R001 | docs/1-requirements/srs/3-specific-requirements.md#document-save-acceptance |
+| B006 | done | Reproduce OnlyOffice save, close, copy and reopen with real files | P0 | R001 | docs/1-requirements/srs/3-specific-requirements.md#document-save-acceptance |
 | B007 | promoted | Retain failed uploads after retry exhaustion and resume interrupted transfers | P0 | R002 | docs/specs/001-recovery-and-status/requirements.md |
 | B008 | promoted | Replay after crash, forced unmount or reboot without losing pending revisions | P0 | R002 | docs/specs/001-recovery-and-status/requirements.md |
 | B009 | promoted | Recover from connectivity changes, false offline detection and expired authentication | P0 | R002 | docs/specs/001-recovery-and-status/requirements.md |

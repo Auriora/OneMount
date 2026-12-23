@@ -15,7 +15,7 @@ This is proposed sequencing for [backlog items](../backlog/README.md). Historica
 
 | ID | Horizon | Status | Outcome | Backlog | Exit evidence |
 |---|---|---|---|---|---|
-| R001 | now | planned | Local saves survive failure and replacement | B001–B006 | [Save integrity](../specs/000-save-integrity/tasks.md) passes editor and restart tests |
+| R001 | now | complete | Local saves survive failure and replacement | B001–B006 | [Reviewed evidence](../updates/2026-12-23-save-review.md) covers editor saves, process restart, restored copies and separate live downloads |
 | R002 | next | planned | Failed or interrupted saves remain recoverable and visible | B007–B012 | [Recovery and status](../specs/001-recovery-and-status/tasks.md) proves replay, export and conflict handling |
 | R003 | next | planned | Transfers stay bounded and editors can recover under pressure | B013–B017 | [Resource pressure](../specs/002-resource-pressure/tasks.md) produces a fault matrix and soak report |
 | R004 | now | proposed | Resolve contradictory release evidence in parallel | B018–B024 | Reproductions, test results and dispositions for every release concern |
@@ -25,4 +25,4 @@ This is proposed sequencing for [backlog items](../backlog/README.md). Historica
 
 ## Dependencies and release decision
 
-Begin with R001 and collect R004 baselines concurrently. R002 consumes the local revision contract. R003 profiling may start early, but its final qualification depends on R001, R002 and reviewed R004 findings. Keep optional history independent of mandatory recovery. Hold production writing if any P0 fails, a data-loss scenario lacks evidence, or a release-critical R004 finding remains unresolved. Reassess on a named build with a recorded rollback exercise. No current release approval is implied.
+R001 established the [local revision contract](../1-requirements/srs/3-specific-requirements.md#document-save-acceptance). Continue with R002 recovery and status while collecting R004 baselines. R002 must demonstrate legacy migration and binary rollback. R003 owns D001 through B017, including live conditional replacement across supported accounts and a continuous mounted editor-to-cloud test. R003 profiling may start early, but its final qualification depends on R001, R002 and reviewed R004 findings. Keep optional history independent of mandatory recovery. Hold production writing if any P0 fails, a data-loss scenario lacks evidence, or a release-critical R004 finding remains unresolved. Reassess on a named build with a recorded rollback exercise. No current release approval is implied.

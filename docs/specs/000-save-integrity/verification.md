@@ -21,7 +21,7 @@ T001–T005 cover local FUSE operations and a simulated service. T006 adds [Only
 | Editor save, close, reopen and copy | yes | passed | T006 DOCX and XLSX |
 | Live new-file upload and download | yes | passed | T006 on one personal test account |
 | Conditional remote replacement | yes | pending | D001 |
-| Product documentation and rollback review | yes | pending | T007 |
+| Product documentation and rollback review | yes | passed | [T007 review](../../updates/2026-12-23-save-review.md) and same-build recovery |
 
 ## Validation Commands
 
@@ -32,6 +32,7 @@ T001–T005 cover local FUSE operations and a simulated service. T006 adds [Only
 | `./scripts/timeout-test-wrapper.sh "^TestIT_FS_OnlyOfficeFullDisk$" 60` | Failed write warning and retained original | passed | Two dialogs inspected |
 | `./scripts/timeout-test-wrapper.sh "^TestIT_FS_OfficeReplay$" 60` | Direct writes and replacement | passed | Both formats |
 | `./scripts/timeout-test-wrapper.sh "^TestIT_FS_OfficeCloud$" 60` | OneDrive readback | passed | Two byte comparisons |
+| `./scripts/timeout-test-wrapper.sh "^TestIT_FS_(Save\|FlushReturnsCacheFailure\|OfficeReplay)" 60` | T007 recovery and regression with race detection | passed | 12 passes, no skips |
 
 ## Requirement Coverage
 
@@ -57,7 +58,7 @@ T001–T005 cover local FUSE operations and a simulated service. T006 adds [Only
 
 ## Scope Reconciliation Before Closure
 
-Keep the package active. T007 remains open. The [promotion map](canonical-context.md#promotion-map) lists the durable targets.
+Keep the package active for D001. The [T007 review](../../updates/2026-12-23-save-review.md) records all four documentation updates and routes remaining work to the [backlog](../../backlog/README.md#save-qualification). The [promotion map](canonical-context.md#promotion-map) lists the durable targets.
 
 ## Evidence Log
 
@@ -65,10 +66,11 @@ Keep the package active. T007 remains open. The [promotion map](canonical-contex
 |---|---|---|
 | 2026-12-23 | T001–T005 on fix/save-integrity | [45 unit passes, 42 integration passes, one existing skip and ten focused race-enabled integration passes](../../updates/2026-12-23-save-integrity.md#verification) |
 | 2026-12-23 | T006 on top of 18798d3 | [Editor, fault and replay matrix](../../updates/2026-12-23-onlyoffice-save.md#verification) |
+| 2026-12-23 | T007 on d9a766c with the recovery exercise | [T007 review](../../updates/2026-12-23-save-review.md) confirmed export, refusal of damaged and foreign revisions and replay from a fresh copy |
 
 ## Residual Risks
 
-A service may handle a precondition differently from the fixture. Verify individual account types in D001. Pending replacements require extra disk space. T007 must review pressure, retention and rollback before promotion.
+A service may handle a precondition differently from the fixture. Verify individual account types in D001. Pending replacements require extra disk space. R002 owns migration and binary rollback. R003 owns pressure, retention, soak and live account qualification.
 
 ## Ship Or Closure Risk
 
@@ -76,7 +78,7 @@ Risk remains high. Preserve the journal and cache together. Require human review
 
 ## Readiness Decision
 
-- **Ready for promotion:** no
+- **Ready for promotion:** yes, all four local documentation targets updated
 - **Ready for release:** no
 - **Ready for closure:** no
 

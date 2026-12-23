@@ -2,9 +2,9 @@
 
 ## Overview
 
-Cached content can remain available for reading and writing offline. A successful local operation can precede remote synchronization. The diagrams describe the intended flow. Recovery after interruption, repeated saves and concurrent edits still requires [verification](../specs/000-save-integrity/requirements.md).
+A successful dirty flush or fsync commits the local document and its replay record. OneDrive may still have the previous version. Keep an independent copy of important edits until a separate download confirms the change. If an editor reports a save error, save under a different name outside the mount before closing it.
 
-Keep an independent copy of important edits until verified through OneDrive. If edits are missing, follow [emergency recovery](../guides/user/troubleshooting-guide.md#emergency-recovery).
+For missing edits or a failed restart, [preserve the stopped instance cache](../4-testing/manual-crash-recovery-testing.md#protect-the-original). The [journal design](../2-architecture/software-design-specification.md#document-save-journal) defines the current regular-file path. The diagrams below summarize connectivity and legacy processing. Maintainers should review this guide whenever acknowledgement, conflict handling or replay changes.
 
 ## State Transition Diagrams
 
@@ -64,17 +64,14 @@ When the filesystem is in offline mode, the following behaviors apply:
 1. **Read Operations**: Files are served from the local cache if available
 2. **Write Operations**: Changes are cached locally and marked for synchronization
 3. **Create Operations**: New files/directories are created locally and marked for upload
-4. **Delete Operations**: [Unlink](../../internal/fs/file_operations.go#L408) removes the local entry and cached content. It queues a remote deletion only for an online remote item.
-5. **Move/Rename Operations**: OneMount attempts to record pending renames for later synchronization
+4. **Delete operations** can cancel a newly created local file before transfer. Pending remote-backed files, replacements, conflicts and active uploads can return EBUSY. Offline removal of a clean file does not establish that it was deleted remotely.
+5. **File replacement** records the destination name and recovery intent before changing the local mapping. Directory moves use separate tracking.
 
-### Cache Management
+### Cache management
 
-- **Content Cache**: File contents are stored in the local cache directory
-- **Metadata Cache**: File and directory metadata is stored in the database
-- **Change Tracking**: The upload queue and offline records track changes. Persistence errors can leave incomplete records.
-- **Conflict Detection**: Checksums and timestamps are used to detect conflicts
-- **Sync Manager**: Comprehensive synchronization with retry mechanisms
-- **Conflict Resolver**: The [sync manager](../../internal/fs/sync_manager.go#L46) selects keep-both by default
+A dirty file takes precedence over remote cache validation. Cleanup skips protected content. If working bytes disappear, the journal can restore a matching committed edit. A newer unsaved edit cannot safely be reconstructed from an older snapshot. A read may fail in that situation. Preserve the cache for recovery.
+
+The instance database, working content and immutable snapshots need space together. Never remove individual files to clear a pending status. A successful local commit does not guarantee storage for the next save.
 
 ## Network Connectivity Detection
 
@@ -126,39 +123,29 @@ The system recognizes the following patterns as offline conditions:
 
 ### Offline to Online Transition
 
-When network connectivity is restored, the synchronization process follows these steps:
+When online, the upload manager scans journal heads. The current head remains pending through transfer. A late completion cannot clear a newer generation. A failed transfer can leave a local edit pending after the editor has closed. A verified current upload clears its journal record. Legacy offline changes and directory mutations follow separate paths.
 
-1. **Change Detection**: Identify all pending offline changes
-2. **Conflict Analysis**: Check for server-side changes that conflict with local changes
-3. **Upload Queue**: Queue local changes for upload to the server
-4. **Batch Processing**: Process changes in batches to avoid overwhelming the server
-5. **Verification**: Verify that all changes were successfully synchronized
-6. **Cleanup**: Remove successfully synchronized changes from the pending queue
-
-### Synchronization Sequence
+### Synchronization sequence
 
 ```mermaid
 sequenceDiagram
-    participant FS as Filesystem
-    participant DB as Database
-    participant Queue as UploadQueue
-    participant Graph as Microsoft Graph
-    
-    FS->>FS: Network Restored
-    FS->>DB: GetOfflineChanges()
-    DB-->>FS: List of Changes
-    
-    loop For Each Change
-        FS->>Graph: Check Server State
-        Graph-->>FS: Current Item State
-        
-        alt No Conflict
-            FS->>Queue: QueueUpload(change)
-            Queue->>Graph: Upload Change
-            Graph-->>Queue: Success
-            Queue->>DB: RemoveOfflineChange(change)
-        else Conflict Detected
-            FS->>FS: TriggerConflictResolution(change)
+    participant App as Editor
+    participant FS as OneMount
+    participant Cache as Local journal
+    participant Graph as OneDrive
+    App->>FS: Dirty flush or fsync
+    FS->>Cache: Sync snapshot and commit generation
+    alt Local failure
+        FS-->>App: Return error
+    else Committed
+        FS-->>App: Local save acknowledged
+        FS->>Graph: Conditional transfer when online
+        alt Confirmed current generation
+            FS->>Cache: Clear committed head
+        else Newer edit or failed transfer
+            FS->>Cache: Retain pending generation
+        else Competing revision
+            FS->>Cache: Record conflict and pause
         end
     end
 ```
@@ -174,13 +161,17 @@ sequenceDiagram
 
 ### Resolution Strategies
 
-The [resolver](../../internal/fs/conflict_resolution.go#L141) supports last-writer-wins and keep-both. Rename delegates to keep-both. The sync manager defaults to keep-both.
+For journalled saves, a remote edit or deletion can freeze publication and mark a conflict. Preserve a new local copy and independently download the remote item if it still exists. Do not expect a second file to appear in the mount. See [rollback and reconciliation](../4-testing/manual-crash-recovery-testing.md#rollback-and-reconciliation).
+
+For legacy changes, the [resolver](../../internal/fs/conflict_resolution.go#L141) supports last-writer-wins and keep-both. Rename delegates to keep-both. The sync manager defaults to keep-both.
 
 ### Conflict Resolution Process
 
 When remote metadata and its parent are available, keep-both creates a conflict inode in memory before retaining local changes. This step alone cannot prove that both versions have durable content. Compare local and remote bytes independently. The resolver does not present an interactive choice or automatically merge document contents.
 
 ## User Feedback Mechanisms
+
+A locally modified or syncing file still needs confirmation. An error or conflict requires attention. Desktop notifications vary by integration. The following channels are informational and cannot establish that the current generation reached OneDrive.
 
 ### Feedback Levels
 
