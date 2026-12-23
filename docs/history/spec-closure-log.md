@@ -7,7 +7,7 @@
 - **Spec:** `docs/specs/000-save-integrity/`
 - **Title:** Durable document saves requirements
 - **Final spec commit:** `d1d0bd43dc9cc226f4d0e134be7e749e4adcf98c`
-- **Closure cleanup commit:** `pending-cleanup-commit`
+- **Closure cleanup commit:** `2cb86f0ddfef`
 - **Closure action:** removed
 - **Durable docs updated:**
   - `docs/1-requirements/srs/3-specific-requirements.md`
