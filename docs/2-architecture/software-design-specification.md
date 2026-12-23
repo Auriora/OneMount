@@ -320,6 +320,12 @@ The [save requirements](../1-requirements/srs/3-specific-requirements.md#documen
 
 Maintainers must review journal compatibility and the [rollback procedure](../4-testing/manual-crash-recovery-testing.md#rollback-and-reconciliation) before schema changes. The [evidence matrix](../updates/2026-12-23-save-review.md) limits the supported claims about live conditional operations.
 
+### Transfer and cache limits
+
+[Admission](../../internal/fs/pressure.go) accounts for both the process and mount shares under one mutex. Background work leaves 10 MiB for foreground work. Downloads leave space for the snapshot writer. Queued uploads refer to immutable snapshots. [Streaming downloads](../../internal/graph/stream.go) verify length before local publication. Cancellation releases credits. RSS also includes runtime and filesystem overhead.
+
+Disk reservations share a device counter within one process. Writes check working growth and snapshot space. Staging checks free space again. Other processes can consume space between checks, so write and sync errors still determine acknowledgement. Mutation overflow rejects online creation or deletion with EAGAIN or records a directory rename for replay. The [pressure protocol](../4-testing/resource-pressure-qualification.md) distinguishes local measurements from release evidence.
+
 ### 3.1 Sequence Diagram
 The following sequence diagram illustrates the file access workflow in OneMount:
 

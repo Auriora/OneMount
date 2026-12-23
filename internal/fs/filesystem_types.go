@@ -63,6 +63,7 @@ type FileStatusDBusServerInterface interface {
 // The Filesystem handles file operations, caching, synchronization with OneDrive,
 // and offline mode functionality.
 type Filesystem struct {
+	pressure           *pressureBudget
 	recoveryAuthPaused bool // guarded by saveMu, local to this mount
 	recoveryAlerts     sync.Map
 	saveConflicts      sync.Map                  // uncommitted edits with a remote conflict

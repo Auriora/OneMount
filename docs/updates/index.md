@@ -2,6 +2,8 @@
 
 Newest entries first.
 
+- **2026-12-23** – [Resource pressure and production hold](./2026-12-23-resource-pressure.md)
+
 - **2026-12-23** – [Recovery, status and revision history](./2026-12-23-recovery-status.md)
 
 - **2026-12-23** – [Document save evidence and rollback review](./2026-12-23-save-review.md)

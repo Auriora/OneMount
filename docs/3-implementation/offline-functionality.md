@@ -135,6 +135,13 @@ Existing status clients continue to receive LocalModified, Syncing, Error, Confl
 |---|---|---|
 | `ONEMOUNT_STALL_TIMEOUT` | `5m` | Maximum interval without worker progress. A timeout cancels the request and records a private `last-stall.txt`. Investigate before manually restarting. |
 | `ONEMOUNT_HISTORY_BYTES` | `0` | Optional per-instance confirmed history quota in bytes. Zero stops adding versions and preserves existing history. New eligible confirmations rotate older history. Pending snapshots, conflict copies and backups require separate space. |
+| `ONEMOUNT_TRANSFER_MIB` | `64` | Per-mount transfer allowance in MiB, at least 24 and at most the process ceiling. |
+| `ONEMOUNT_PROCESS_TRANSFER_MIB` | `128` | Shared ceiling in MiB. Mounts within a process must agree. |
+| `ONEMOUNT_RESERVE_MIB` | `64` | Positive free space floor in MiB on the cache device. |
+| `ONEMOUNT_MUTATION_WORKERS` | `2` | From 1 to 64 workers with a 128-entry queue. |
+| `ONEMOUNT_WORKER_SHUTDOWN` | existing component timeouts | Positive duration such as `2s` for worker drain. |
+
+The limits are provisional. They do not cap total RSS. On ENOSPC, save the open edit to another device, preserve the stopped cache, free unrelated storage and verify a new save. Never clear pending snapshots to make room. See [pressure qualification](../4-testing/resource-pressure-qualification.md).
 
 ### Synchronization sequence
 

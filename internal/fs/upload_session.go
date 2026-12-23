@@ -3,6 +3,7 @@ package fs
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -18,6 +19,7 @@ import (
 	"github.com/auriora/onemount/internal/errors"
 	"github.com/auriora/onemount/internal/graph"
 	"github.com/auriora/onemount/internal/logging"
+	"github.com/auriora/onemount/internal/quickxorhash"
 	bolt "go.etcd.io/bbolt"
 )
 
@@ -46,6 +48,7 @@ const (
 // For memory efficiency, large files (>100MB) use ContentPath to stream from disk
 // instead of loading the entire file into Data []byte.
 type UploadSession struct {
+	budget             *pressureBudget
 	checkpoint         func() error
 	progress           func()
 	Generation         uint64 // immutable journal identity, never serialized into legacy queue
@@ -342,11 +345,11 @@ func NewUploadSessionWithPath(inode *Inode, contentPath string) (*UploadSession,
 	}
 	defer file.Close()
 
-	data, err := io.ReadAll(file)
-	if err != nil {
+	h := quickxorhash.New()
+	if _, err := io.Copy(h, file); err != nil {
 		return nil, errors.Wrap(err, "failed to read content file for hashing")
 	}
-	session.QuickXORHash = graph.QuickXORHash(&data)
+	session.QuickXORHash = base64.StdEncoding.EncodeToString(h.Sum(nil))
 
 	logging.Info().
 		Str("id", session.ID).
@@ -423,18 +426,8 @@ func (u *UploadSession) uploadChunkContext(ctx context.Context, auth *graph.Auth
 		}
 		defer file.Close()
 
-		// Seek to the offset
-		if _, err := file.Seek(int64(offset), 0); err != nil {
-			return nil, -1, errors.Wrap(err, "failed to seek in content file")
-		}
-
-		// Read only the chunk we need
-		chunkData := make([]byte, end-offset)
-		n, err := io.ReadFull(file, chunkData)
-		if err != nil {
-			return nil, -1, errors.Wrap(err, "failed to read chunk from content file")
-		}
-		chunkReader = bytes.NewReader(chunkData[:n])
+		// Keep retries seekable without allocating the whole fragment.
+		chunkReader = io.NewSectionReader(file, int64(offset), int64(end-offset))
 	} else {
 		return nil, -1, errors.NewValidationError("upload session has neither Data nor ContentPath", nil)
 	}
@@ -450,6 +443,7 @@ func (u *UploadSession) uploadChunkContext(ctx context.Context, auth *graph.Auth
 		return nil, 0, reqErr
 	}
 	// no Authorization header - it will throw a 401 if present
+	request.ContentLength = int64(end - offset)
 	request.Header.Add("Content-Length", strconv.FormatUint(end-offset, 10))
 	frags := fmt.Sprintf("bytes %d-%d/%d", offset, end-1, u.Size)
 	logging.Info().Str("id", u.ID).Msg("Uploading " + frags)
@@ -467,7 +461,7 @@ func (u *UploadSession) uploadChunkContext(ctx context.Context, auth *graph.Auth
 		}
 		return nil, resp.StatusCode, graph.SaveResponseError(resp)
 	}
-	response, readErr := io.ReadAll(resp.Body)
+	response, readErr := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	return response, resp.StatusCode, readErr
 }
 
@@ -482,6 +476,11 @@ func (u *UploadSession) Upload(auth *graph.Auth) error {
 func (u *UploadSession) UploadWithContext(ctx context.Context, auth *graph.Auth, db *bolt.DB) error {
 	logging.Info().Str("id", u.ID).Str("name", u.Name).Msg("Uploading file.")
 	u.setState(uploadStarted, nil)
+	release, creditErr := u.budget.acquire(ctx, uploadWeight(u.Size), false)
+	if creditErr != nil {
+		return u.setState(uploadErrored, creditErr)
+	}
+	defer release()
 
 	// Check for context cancellation before starting upload
 	select {

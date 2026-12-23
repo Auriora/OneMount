@@ -31,7 +31,11 @@ func (f *Filesystem) startMutationQueue() {
 	}
 	f.mutationQueue = make(chan mutationJob, defaultMutationQueueLen)
 	f.mutationQueueStop = make(chan struct{})
-	for i := 0; i < defaultMutationWorkers; i++ {
+	workers := defaultMutationWorkers
+	if f.pressure != nil {
+		workers = f.pressure.Workers
+	}
+	for i := 0; i < workers; i++ {
 		f.Wg.Add(1)
 		go func() {
 			defer f.Wg.Done()
@@ -60,16 +64,16 @@ func (f *Filesystem) stopMutationQueue() {
 	})
 }
 
-func (f *Filesystem) queueRemoteDirCreate(parentID, tempID, name string) {
+func (f *Filesystem) queueRemoteDirCreate(parentID, tempID, name string) bool {
 	if parentID == "" || tempID == "" || name == "" {
-		return
+		return false
 	}
 	if f.auth == nil {
 		logging.Warn().
 			Str("parentID", parentID).
 			Str("tempID", tempID).
 			Msg("Skipped remote directory create because auth is nil")
-		return
+		return false
 	}
 
 	work := func(ctx context.Context) error {
@@ -84,14 +88,14 @@ func (f *Filesystem) queueRemoteDirCreate(parentID, tempID, name string) {
 		return f.promoteTempInode(tempID, item)
 	}
 
-	f.queueMutation("mkdir", tempID, work)
+	return f.queueMutation("mkdir", tempID, work)
 }
 
-func (f *Filesystem) queueRemoteDelete(id string) {
+func (f *Filesystem) queueRemoteDelete(id string) bool {
 	if id == "" || isLocalID(id) || f.auth == nil {
-		return
+		return false
 	}
-	f.queueMutation("delete", id, func(ctx context.Context) error {
+	return f.queueMutation("delete", id, func(ctx context.Context) error {
 		if err := graph.DeleteWithContext(ctx, "/me/drive/items/"+url.PathEscape(id), f.auth); err != nil {
 			return err
 		}
@@ -127,32 +131,22 @@ func (f *Filesystem) queueRemoteDeleteTestHook(id string) error {
 func (f *Filesystem) runMutationWithRetry(operation, id string, fn func() error) {
 	f.queueMutation(operation, id, func(context.Context) error { return fn() })
 }
-func (f *Filesystem) queueMutation(operation, id string, fn func(context.Context) error) {
+func (f *Filesystem) queueMutation(operation, id string, fn func(context.Context) error) bool {
+	if f.ctx != nil && f.ctx.Err() != nil {
+		return false
+	}
 	job := mutationJob{name: operation, id: id, work: fn}
-	if f.mutationQueue == nil {
-		// Fallback for tests or minimal constructors.
-		f.Wg.Add(1)
-		go func() {
-			defer f.Wg.Done()
-			f.runMutation(operation, id, fn)
-		}()
-		return
-	}
-
+	// Do not spawn a detached worker on saturation. Refuse admission
+	// visibly so the owner can reconcile local state before retrying.
 	select {
+	case <-f.mutationQueueStop:
+		f.MarkFileError(id, context.Canceled)
 	case f.mutationQueue <- job:
-		return
+		return true
 	default:
-		logging.Warn().
-			Str("mutation", operation).
-			Str("id", id).
-			Msg("Mutation queue full; falling back to detached retry loop")
-		f.Wg.Add(1)
-		go func() {
-			defer f.Wg.Done()
-			f.runMutation(operation, id, fn)
-		}()
+		f.MarkFileError(id, errors.New("mutation queue full, reconcile pending change"))
 	}
+	return false
 }
 
 func (f *Filesystem) runMutation(operation, id string, fn func(context.Context) error) {
@@ -184,6 +178,7 @@ func (f *Filesystem) runMutation(operation, id string, fn func(context.Context) 
 				Err(err).
 				Msg("Async mutation failed")
 			if attempt == maxAttempts {
+				f.MarkFileError(id, err)
 				return
 			}
 			select {
@@ -197,11 +192,11 @@ func (f *Filesystem) runMutation(operation, id string, fn func(context.Context) 
 	}
 }
 
-func (f *Filesystem) queueRemoteRename(remoteID, newParentID, newName string) {
+func (f *Filesystem) queueRemoteRename(remoteID, newParentID, newName string) bool {
 	if remoteID == "" || newName == "" || f.auth == nil || isLocalID(remoteID) {
-		return
+		return false
 	}
-	f.queueMutation("rename", remoteID, func(ctx context.Context) error {
+	return f.queueMutation("rename", remoteID, func(ctx context.Context) error {
 		if err := graph.RenameWithContext(ctx, remoteID, newName, newParentID, f.auth); err != nil {
 			return err
 		}

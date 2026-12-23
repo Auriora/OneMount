@@ -10,6 +10,8 @@ Maintained by OneMount maintainers. Reviewed 2026-12-23 for the version 1 save j
 4. Keep an untouched private backup on storage with enough free space. Make a separate working copy for each attempt. Preserve file modes and check that copies are independent of the source. Never clear a cache, remove a lock, edit a database or run a corruption test on the original.
 5. Treat all copies as confidential. They may include documents, account references, authentication material and upload URLs. Limit access to the owner. Exclude raw logs, database dumps, account names, paths, credentials and document contents from shared test reports.
 
+For memory, swap, capacity and worker faults use the [pressure matrix and live qualification procedure](resource-pressure-qualification.md). Keep production writes on hold pending B017 and R004.
+
 ## Isolated recovery exercise
 
 Use Docker with the [testing protocol](../../AGENTS.md). Use a temporary cache, mock Graph and no external network. The test service needs FUSE for mounted cases. The editor replay additionally needs [generated fixtures](../updates/2026-12-23-onlyoffice-save.md#reproduction). Run from the checkout root.

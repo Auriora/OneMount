@@ -55,4 +55,4 @@ Follow the [Docker test protocol](../../guides/ai-agent/AGENT-RULE-Testing-Conve
 
 ## Open Questions
 
-**D001** — Which defaults fit the supported hosts? Benchmark multiple budgets before selecting defaults. Record limits, sample interval and acceptable steady-state RSS range before the soak.
+**D001** — The [local comparison](../../updates/2026-12-23-resource-pressure.md) used 32 and 64 MiB per mount at 100 ms intervals. The provisional default is 64 MiB per mount, with 128 MiB per process, a 64 MiB disk reserve and two mutation workers. The larger share allowed all four streams to overlap. Freeze the acceptable post-drain RSS range and sampling interval for each supported host before the live run. Short race-enabled runs cannot establish steady-state RSS.

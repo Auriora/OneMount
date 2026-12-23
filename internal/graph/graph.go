@@ -170,6 +170,13 @@ func executeRequest(ctx context.Context, request *http.Request, auth *Auth, logC
 	logging.LogDebugWithContext(logCtx, "Network request completed")
 
 	logging.LogDebugWithContext(logCtx, "Starting to read response body")
+	if target, ok := ctx.Value(streamKey{}).(*contentTarget); ok {
+		defer response.Body.Close()
+		if response.StatusCode < 200 || response.StatusCode >= 300 {
+			return nil, SaveResponseError(response)
+		}
+		return nil, target.copy(response.Body)
+	}
 	body, err := io.ReadAll(response.Body)
 	if err != nil {
 		readErr := errors.Wrap(err, "error reading response body")
@@ -333,7 +340,7 @@ func RequestWithContextAndCallback(ctx context.Context, resource string, auth *A
 
 	// Retrying a consumed reader could send an empty document. A durable
 	// worker opens a new immutable stream on each subsequent attempt.
-	if conditionalWrite(request) {
+	if conditionalWrite(request) || ctx.Value(streamKey{}) != nil {
 		callback(executeRequest(ctx, request, auth, logCtx))
 		return
 	}

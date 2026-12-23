@@ -49,7 +49,10 @@ func (f *Filesystem) Mkdir(_ <-chan struct{}, in *fuse.MkdirIn, name string, out
 	}
 
 	f.markChildPendingRemote(newInode.ID())
-	f.queueRemoteDirCreate(id, newInode.ID(), name)
+	if !f.queueRemoteDirCreate(id, newInode.ID(), name) {
+		f.DeleteID(newInode.ID())
+		return fuse.Status(syscall.EAGAIN)
+	}
 	return fuse.OK
 }
 

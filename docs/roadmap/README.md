@@ -17,7 +17,7 @@ This is proposed sequencing for [backlog items](../backlog/README.md). Historica
 |---|---|---|---|---|---|
 | R001 | now | complete | Local saves survive failure and replacement | B001–B006 | [Reviewed evidence](../updates/2026-12-23-save-review.md) covers editor saves, process restart, restored copies and separate live downloads |
 | R002 | now | complete | Failed or interrupted saves remain recoverable and visible | B007–B012 | [Recovery evidence](../updates/2026-12-23-recovery-status.md) covers restart, isolated retries, conflict copies, notification, stalls and optional history |
-| R003 | next | planned | Transfers stay bounded and editors can recover under pressure | B013–B017 | [Resource pressure](../specs/002-resource-pressure/tasks.md) produces a fault matrix and soak report |
+| R003 | now | active | Transfers stay bounded and editors can recover under pressure | B013–B017 | [Local matrix](../updates/2026-12-23-resource-pressure.md) passed. [Seven-day qualification](../4-testing/resource-pressure-qualification.md) and review pending |
 | R004 | now | proposed | Resolve contradictory release evidence in parallel | B018–B024 | Reproductions, test results and dispositions for every release concern |
 | R005 | later | proposed | Improve transfer efficiency and cache behavior | B025–B030 | Before and after metrics with integrity tests still passing |
 | R006 | later | proposed | Simplify operations, desktop support and maintenance | B031–B037 | Reviewed interfaces, reproducible packages and exercised guidance |

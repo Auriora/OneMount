@@ -355,7 +355,9 @@ func (u *UploadManager) uploadLoop(duration time.Duration) {
 							Status:    StatusSyncing,
 							Timestamp: time.Now(),
 						})
+						u.workerWg.Add(1)
 						go func(s *UploadSession) {
+							defer u.workerWg.Done()
 							s.UploadWithContext(u.shutdownContext, u.auth, u.db)
 						}(session)
 					}
@@ -591,7 +593,11 @@ func (u *UploadManager) waitForActiveUploads() {
 
 		// Log progress every 5 seconds
 		u.logActiveUploads()
-		time.Sleep(5 * time.Second)
+		select {
+		case <-u.shutdownContext.Done():
+			return
+		case <-time.After(time.Duration(min(int64(5*time.Second), int64(time.Until(deadline))))):
+		}
 	}
 
 	logging.Warn().Msg("Timeout reached, forcing shutdown with active uploads")
@@ -644,24 +650,20 @@ func (u *UploadManager) QueueUpload(inode *Inode) (*UploadSession, error) {
 //
 // For large files (>= 100MB), this method uses streaming from disk to reduce memory usage.
 func (u *UploadManager) QueueUploadWithPriority(inode *Inode, priority UploadPriority) (*UploadSession, error) {
-	// Do not create a second writer for a journaled file.
+	// Production uploads always queue an immutable disk reference, including
+	// clean files explicitly submitted by the offline synchronizer.
 	if f, ok := u.filesystem(); ok {
-		if f.pendingSave(inode.ID()) != nil || inode.HasChanges() {
-			f.saveMu.Lock()
-			defer f.saveMu.Unlock()
-			if inode.writeFailure != 0 {
-				return nil, syscall.Errno(inode.writeFailure)
-			}
-			if inode.HasChanges() {
-				if err := f.commitSave(inode); err != nil {
-					return nil, err
-				}
-			}
-			if r := f.pendingSave(inode.ID()); r != nil {
-				return f.sessionFor(r), nil
-			}
-			return nil, errors.New("save already completed")
+		f.saveMu.Lock()
+		defer f.saveMu.Unlock()
+		if inode.writeFailure != 0 {
+			return nil, syscall.Errno(inode.writeFailure)
 		}
+		if f.pendingSave(inode.ID()) == nil || inode.HasChanges() {
+			if err := f.commitSave(inode); err != nil {
+				return nil, err
+			}
+		}
+		return f.sessionFor(f.pendingSave(inode.ID())), nil
 	}
 	// Get the file size to determine upload strategy
 	inode.mu.RLock()
@@ -1031,6 +1033,10 @@ func (u *UploadManager) WaitForUpload(id string) error {
 func (u *UploadManager) Stop() {
 	logging.Info().Msg("Stopping upload manager...")
 
+	// Durable saves can be replayed. Cancel promptly when a bounded drain is requested.
+	if f, ok := u.filesystem(); ok && f.pressure != nil && f.pressure.Shutdown > 0 {
+		u.shutdownCancel()
+	}
 	// Check if we're already shutting down
 	alreadyShuttingDown := u.shutdownFlag.Load()
 
@@ -1067,11 +1073,17 @@ func (u *UploadManager) Stop() {
 		close(done)
 	}()
 
-	// Wait for workers to finish or timeout after 10 seconds (increased for graceful shutdown)
+	timeout := 10 * time.Second
+	if f, ok := u.filesystem(); ok && f.pressure != nil && f.pressure.Shutdown > 0 {
+		timeout = f.pressure.Shutdown
+	}
 	select {
 	case <-done:
 		logging.Info().Msg("Upload manager stopped successfully")
-	case <-time.After(10 * time.Second):
+	case <-time.After(timeout):
+		if f, ok := u.filesystem(); ok {
+			f.reportStall("upload-manager")
+		}
 		logging.Warn().Msg("Timed out waiting for upload manager to stop")
 	}
 }

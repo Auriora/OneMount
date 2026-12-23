@@ -134,36 +134,26 @@ func (u *UploadManager) readRemote(ctx context.Context, id string) (*graph.Drive
 }
 
 func (u *UploadManager) fetchConflict(ctx context.Context, f *Filesystem, r *saveRevision, s *UploadSession) error {
+	release, err := f.pressure.acquire(ctx, 2<<20, false)
+	if err != nil {
+		return err
+	}
+	defer release()
 	item, err := u.readRemote(ctx, s.ID)
 	if err != nil {
 		return err
 	}
+	disk, err := f.reserveDisk(item.Size)
+	if err != nil {
+		return err
+	}
+	defer disk()
 	tmp, err := os.CreateTemp(f.saveDir(), ".conflict-")
 	if err != nil {
 		return err
 	}
 	defer os.Remove(tmp.Name())
-	path := "/me/drive/items/" + url.PathEscape(s.ID) + "/content"
-	for offset := uint64(0); offset < item.Size; {
-		length := uint64(uploadChunkSize)
-		if item.Size-offset < length {
-			length = item.Size - offset
-		}
-		var data []byte
-		data, err = graph.RequestWithContext(ctx, path, u.auth, "GET", nil, graph.MatchRevision(item.ETag), graph.ByteRange(offset, offset+length-1))
-		if err != nil {
-			break
-		}
-		if uint64(len(data)) != length {
-			err = errors.New("invalid conflict range")
-			break
-		}
-		if _, err = tmp.Write(data); err != nil {
-			break
-		}
-		offset += length
-		s.progress()
-	}
+	_, err = graph.StreamItem(ctx, s.ID, u.auth, progressWriter{tmp, s.progress}, item.Size, graph.MatchRevision(item.ETag))
 	if e := tmp.Close(); err == nil {
 		err = e
 	}
@@ -222,4 +212,17 @@ func (f *Filesystem) warnRecovery(r *saveRevision) {
 			f.recoveryAlerts.Delete(r.Generation)
 		}
 	}()
+}
+
+type progressWriter struct {
+	file     *os.File
+	progress func()
+}
+
+func (w progressWriter) Write(data []byte) (int, error) {
+	n, err := w.file.Write(data)
+	if n > 0 {
+		w.progress()
+	}
+	return n, err
 }

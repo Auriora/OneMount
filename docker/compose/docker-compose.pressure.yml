@@ -1,0 +1,12 @@
+# Disposable test-runner only. The wrapper selects a bounded swap allowance.
+services:
+  test-runner:
+    network_mode: none
+    mem_limit: 768m
+    memswap_limit: ${ONEMOUNT_TEST_MEMORY_SWAP:-768m}
+    tmpfs:
+      - /pressure:rw,nosuid,nodev,size=16m,mode=1777
+    environment:
+      ONEMOUNT_PRESSURE_CASE: ${ONEMOUNT_PRESSURE_CASE:?select a test case}
+      GOMEMLIMIT: 384MiB
+      GOMAXPROCS: "2"

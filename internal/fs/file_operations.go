@@ -443,7 +443,9 @@ func (f *Filesystem) Unlink(_ <-chan struct{}, in *fuse.InHeader, name string) f
 	// if no ID, the item is local-only, and does not need to be deleted on the
 	// server
 	if !isLocalID(id) && !f.IsOffline() {
-		f.queueRemoteDelete(id)
+		if !f.queueRemoteDelete(id) {
+			return fuse.Status(syscall.EAGAIN)
+		}
 	}
 
 	f.DeleteID(id)
@@ -722,6 +724,22 @@ func (f *Filesystem) Write(cancel <-chan struct{}, in *fuse.WriteIn, data []byte
 		return fail(0, cacheErrorStatus(err))
 	}
 
+	// Include the future immutable snapshot before changing working bytes.
+	if offset < 0 || uint64(offset) > uint64(1<<63-1)-uint64(len(data)) {
+		return fail(0, fuse.EINVAL)
+	}
+	size := inode.Size()
+	end := uint64(offset) + uint64(len(data))
+	claim := size
+	if end > size {
+		claim = end + (end - size)
+	}
+	release, err := f.reserveDisk(claim)
+	if err != nil {
+		f.MarkFileError(id, err)
+		return fail(0, cacheErrorStatus(err))
+	}
+	defer release()
 	inode.mu.Lock()
 	n, err := fd.WriteAt(data, int64(offset))
 	if err != nil || n != len(data) {

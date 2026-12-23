@@ -67,6 +67,22 @@ func (f *Filesystem) streamCopy(source, dir string, stage bool) (string, string,
 		return "", "", 0, err
 	}
 	defer src.Close()
+	info, err := src.Stat()
+	if err != nil {
+		return "", "", 0, err
+	}
+	disk, err := f.reserveDisk(uint64(info.Size()))
+	if err != nil {
+		return "", "", 0, err
+	}
+	defer disk()
+	if f.pressure != nil {
+		release, err := f.pressure.acquire(f.ctx, 64<<10, true)
+		if err != nil {
+			return "", "", 0, err
+		}
+		defer release()
+	}
 	tmp, err := os.CreateTemp(dir, ".stage-")
 	if err != nil {
 		return "", "", 0, err

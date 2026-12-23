@@ -46,6 +46,12 @@ These requirements extend the [document save contract](#document-save-acceptance
 | FR-REC-005 | Detect active workers without progress, cancel affected requests and preserve diagnostics and pending bytes. Idle mounts must stay healthy. |
 | FR-REC-006 | Keep optional history disabled by default. Rotate confirmed snapshots within quota and restore by account and generation as a new save. Never displace pending work. |
 
+#### Resource pressure acceptance
+
+Queue document references and bound transfer buffers per mount and process. Preserve foreground capacity. Refuse unsafe writes with ENOSPC before consuming the cache reserve. Keep the last acknowledged revision recoverable through eviction, interruption and restart. Distinguish observed exits from suspected causes. Bound mutation admission and report stalled shutdown. See the [local evidence](../../updates/2026-12-23-resource-pressure.md).
+
+Production writing requires the [live qualification](../../4-testing/resource-pressure-qualification.md) across supported account types, reviewed R004 findings and a signed rollback and release disposition. This gate remains open.
+
 ### 3.1.2 Authentication
 
 | ID                                  | Requirement                                                | Priority    | Rationale                                   |

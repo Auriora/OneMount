@@ -41,10 +41,10 @@ B001–B006 are done for the [reviewed save scope](../updates/2026-12-23-save-re
 | B010 | done | Expose unsynced, failed and conflicting saves through desktop and persistent status | P0 | R002 | docs/1-requirements/srs/3-specific-requirements.md#save-recovery-acceptance |
 | B011 | done | Detect a stalled mount, preserve diagnostics and allow safe recovery | P1 | R002 | docs/1-requirements/srs/3-specific-requirements.md#save-recovery-acceptance |
 | B012 | done | Offer bounded local revision history and restore as a new save | P1 | R002 | docs/1-requirements/srs/3-specific-requirements.md#save-recovery-acceptance |
-| B013 | promoted | Limit aggregate transfer memory across queued and running work, including large files | P1 | R003 | docs/specs/002-resource-pressure/requirements.md |
-| B014 | promoted | Reserve disk space and protect outstanding edits during cache cleanup | P1 | R003 | docs/specs/002-resource-pressure/requirements.md |
-| B015 | promoted | Distinguish editor termination from mount failure under memory and swap pressure | P1 | R003 | docs/specs/002-resource-pressure/requirements.md |
-| B016 | promoted | Bound worker lifetime, cancellation and lock waits under load | P1 | R003 | docs/specs/002-resource-pressure/requirements.md |
+| B013 | done | Limit aggregate transfer memory across queued and running work, including large files | P1 | R003 | docs/1-requirements/srs/3-specific-requirements.md#resource-pressure-acceptance |
+| B014 | done | Reserve disk space and protect outstanding edits during cache cleanup | P1 | R003 | docs/1-requirements/srs/3-specific-requirements.md#resource-pressure-acceptance |
+| B015 | done | Distinguish editor termination from mount failure under memory and swap pressure | P1 | R003 | docs/1-requirements/srs/3-specific-requirements.md#resource-pressure-acceptance |
+| B016 | done | Bound worker lifetime, cancellation and lock waits under load | P1 | R003 | docs/1-requirements/srs/3-specific-requirements.md#resource-pressure-acceptance |
 | B017 | promoted | Qualify production editing with fault injection, real cloud readback and a seven-day soak | P0 | R003 | docs/specs/002-resource-pressure/requirements.md |
 | B018 | proposed | Verify account migration, launcher discovery, refresh and multi-account isolation | P1 | R004 | docs/backlog/sources.md |
 | B019 | proposed | Recheck test labels, QuickXORHash vectors, fixture realism and interactive auth isolation | P1 | R004 | docs/backlog/sources.md |

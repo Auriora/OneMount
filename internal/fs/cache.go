@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/auriora/onemount/internal/config"
 	"github.com/auriora/onemount/internal/logging"
 	"github.com/pkg/errors"
 
@@ -115,6 +116,20 @@ type OfflineChange struct {
 //   - A new Filesystem instance and nil error on success
 //   - nil and an error if initialization fails
 func NewFilesystemWithContext(ctx context.Context, auth *graph.Auth, cacheDir string, cacheExpirationDays int, cacheCleanupIntervalHours int, maxCacheSize int64) (*Filesystem, error) {
+	limits, limitErr := config.PressureFromEnv()
+	if limitErr != nil {
+		return nil, limitErr
+	}
+	pressure, limitErr := processTransfers.register(limits)
+	if limitErr != nil {
+		return nil, limitErr
+	}
+	owned := false
+	defer func() {
+		if !owned {
+			pressure.close()
+		}
+	}()
 	// prepare cache directory
 	if _, err := os.Stat(cacheDir); err != nil {
 		if err = os.Mkdir(cacheDir, 0700); err != nil {
@@ -290,6 +305,7 @@ func NewFilesystemWithContext(ctx context.Context, auth *graph.Auth, cacheDir st
 	fsCtx, fsCancel := context.WithCancel(ctx)
 	deltaCtx, deltaCancel := context.WithCancel(fsCtx)
 	fs := &Filesystem{
+		pressure:             pressure,
 		content:              content,
 		thumbnails:           thumbnails,
 		db:                   db,
@@ -397,6 +413,7 @@ func NewFilesystemWithContext(ctx context.Context, auth *graph.Auth, cacheDir st
 	fs.root = root.ID()
 	fs.InsertID(fs.root, root)
 
+	owned = true
 	if err := fs.quarantineLegacy(); err != nil {
 		fs.Stop()
 		return nil, errors.Wrap(err, "preserving legacy uploads")
@@ -414,6 +431,7 @@ func NewFilesystemWithContext(ctx context.Context, auth *graph.Auth, cacheDir st
 	if fs.IsOffline() {
 		if !fs.hasCachedRootChildren() {
 			logging.Error().Msg("Offline mount aborted: no cached root children available")
+			fs.Stop()
 			return nil, errors.New("offline and no cached root children available for mount")
 		}
 		if !fs.populateRootChildrenFromMetadata() {
@@ -424,6 +442,7 @@ func NewFilesystemWithContext(ctx context.Context, auth *graph.Auth, cacheDir st
 			logging.LogError(err, "Failed to hydrate root children during mount",
 				logging.FieldOperation, "NewFilesystem",
 				logging.FieldID, fs.root)
+			fs.Stop()
 			return nil, errors.Wrap(err, "failed to hydrate root children during mount")
 		}
 	}
@@ -2668,6 +2687,7 @@ func (f *Filesystem) StopMetadataRequestManager() {
 func (f *Filesystem) Stop() {
 	// Use a sync.Once to ensure Stop is only called once
 	f.stopOnce.Do(func() {
+		defer f.pressure.close()
 		logging.Info().Msg("Stopping filesystem and all background processes...")
 
 		// Cancel the root context to signal all operations to stop
@@ -2702,14 +2722,16 @@ func (f *Filesystem) Stop() {
 			timeout = f.timeoutConfig.FilesystemShutdown
 		}
 
+		if f.pressure != nil && f.pressure.Shutdown > 0 {
+			timeout = f.pressure.Shutdown
+		}
 		// Wait for all goroutines to finish or timeout
 		select {
 		case <-done:
 			logging.Info().Msg("All filesystem goroutines stopped successfully")
 		case <-time.After(timeout):
-			logging.Warn().
-				Dur("timeout", timeout).
-				Msg("Timed out waiting for filesystem goroutines to stop")
+			f.reportStall("filesystem")
+			logging.Warn().Dur("timeout", timeout).Msg("Timed out waiting for filesystem goroutines to stop")
 		}
 
 		// Close the database connection

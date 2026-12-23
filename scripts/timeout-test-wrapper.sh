@@ -24,6 +24,9 @@ rm -f "$LOG_FILE"
 # Restrict cleanup to the container started by this invocation.
 container="onemount-wrapper-$$"
 cleanup() {
+    if [[ -n ${ONEMOUNT_PRESSURE_CASE:-} ]]; then
+        docker inspect --format 'pressure exit={{.State.ExitCode}} oom={{.State.OOMKilled}} restarts={{.RestartCount}} memory={{.HostConfig.Memory}} memorySwap={{.HostConfig.MemorySwap}}' "$container" 2>/dev/null | tee -a "$LOG_FILE" || true
+    fi
     docker rm -f "$container" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
@@ -39,7 +42,17 @@ if [[ -f docker/compose/docker-compose.auth.yml ]]; then
     compose+=(-f docker/compose/docker-compose.auth.yml)
 fi
 
-docker compose "${compose[@]}" run --rm --name "$container" test-runner \
+remove=(--rm)
+if [[ -n ${ONEMOUNT_PRESSURE_CASE:-} ]]; then
+    case "$ONEMOUNT_PRESSURE_CASE" in
+        editor-swap|daemon-swap) export ONEMOUNT_TEST_MEMORY_SWAP=1g ;;
+        control|editor-noswap|daemon-noswap|disk|workers|mixed) export ONEMOUNT_TEST_MEMORY_SWAP=768m ;;
+        *) echo "Unsupported pressure case" >&2; exit 2 ;;
+    esac
+    compose+=(-f docker/compose/docker-compose.pressure.yml)
+    remove=()
+fi
+docker compose "${compose[@]}" run "${remove[@]}" --name "$container" test-runner \
     bash -c 'exec go test -count=1 -v -run "$1" "$2" -timeout "$3"' \
     wrapper "$TEST_PATTERN" "$package" "$((TIMEOUT_SECONDS - 10))s" 2>&1 | tee "$LOG_FILE" &
 

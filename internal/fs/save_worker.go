@@ -19,7 +19,7 @@ func (f *Filesystem) sessionFor(r *saveRevision) *UploadSession {
 	if id == "" {
 		id = e.ID
 	}
-	s := &UploadSession{ID: id, OldID: e.ID, Name: e.Name, ParentID: e.ParentID, Size: e.Size,
+	s := &UploadSession{budget: f.pressure, ID: id, OldID: e.ID, Name: e.Name, ParentID: e.ParentID, Size: e.Size,
 		Generation: r.Generation, BaseETag: e.ETag, ModTime: e.UpdatedAt, QuickXORHash: e.ContentHash,
 		ContentPath: filepath.Join(f.saveDir(), r.Snapshot), LastSuccessfulChunk: -1}
 	c := r.Recovery

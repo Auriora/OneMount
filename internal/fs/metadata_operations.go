@@ -216,6 +216,19 @@ func (f *Filesystem) SetAttr(_ <-chan struct{}, in *fuse.SetAttrIn, out *fuse.At
 				logging.FieldPath, path)
 			return fuse.EIO
 		}
+		if truncateSize > math.MaxInt64 {
+			return fuse.EINVAL
+		}
+		claim := truncateSize
+		if old := i.Size(); truncateSize > old {
+			claim += truncateSize - old
+		}
+		release, err := f.reserveDisk(claim)
+		if err != nil {
+			f.MarkFileError(inodeID, err)
+			return cacheErrorStatus(err)
+		}
+		defer release()
 		// the unix syscall does not update the seek position, so neither should we
 		if err := fd.Truncate(int64(truncateSize)); err != nil {
 			logging.LogError(err, "Failed to truncate file",
@@ -311,7 +324,7 @@ func (f *Filesystem) Rename(_ <-chan struct{}, in *fuse.RenameIn, name string, n
 	}
 	f.markDirtyLocalState(id)
 
-	if f.IsOffline() || isLocalID(id) || isLocalID(newParentID) {
+	if f.IsOffline() || isLocalID(id) || isLocalID(newParentID) || !f.queueRemoteRename(remoteID, newParentID, newName) {
 		change := &OfflineChange{
 			ID:        id,
 			Type:      "rename",
@@ -324,10 +337,6 @@ func (f *Filesystem) Rename(_ <-chan struct{}, in *fuse.RenameIn, name string, n
 			return fuse.EIO
 		}
 		return fuse.OK
-	}
-
-	if remoteID != "" {
-		f.queueRemoteRename(remoteID, newParentID, newName)
 	}
 
 	return fuse.OK

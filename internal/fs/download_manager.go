@@ -23,6 +23,7 @@ package fs
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"math"
 	"os"
@@ -62,12 +63,13 @@ var bucketDownloads = []byte("downloads")
 
 // DownloadSession represents a file download session with recovery capabilities
 type DownloadSession struct {
-	ID        string
-	Path      string
-	State     DownloadState
-	Error     error
-	StartTime time.Time
-	EndTime   time.Time
+	Foreground bool
+	ID         string
+	Path       string
+	State      DownloadState
+	Error      error
+	StartTime  time.Time
+	EndTime    time.Time
 
 	// Recovery and progress tracking fields
 	Size                uint64    `json:"size"`
@@ -123,6 +125,10 @@ func (ds *DownloadSession) markAsResumable(size uint64, chunkSize uint64) {
 
 // DownloadManager handles background file downloads
 type DownloadManager struct {
+	ctx        context.Context
+	cancel     context.CancelFunc
+	admission  sync.Mutex
+	stopOnce   sync.Once
 	fs         *Filesystem
 	auth       *graph.Auth
 	sessions   map[string]*DownloadSession
@@ -147,7 +153,12 @@ type DownloadStats struct {
 
 // NewDownloadManager creates a new download manager
 func NewDownloadManager(fs *Filesystem, auth *graph.Auth, numWorkers int, queueSize int, db *bolt.DB) *DownloadManager {
-	dm := &DownloadManager{
+	parent := context.Background()
+	if fs != nil && fs.ctx != nil {
+		parent = fs.ctx
+	}
+	ctx, cancel := context.WithCancel(parent)
+	dm := &DownloadManager{ctx: ctx, cancel: cancel,
 		fs:              fs,
 		auth:            auth,
 		sessions:        make(map[string]*DownloadSession),
@@ -240,9 +251,11 @@ func (dm *DownloadManager) restoreDownloadSessions() {
 			case dm.queue <- session.ID:
 				requeued++
 			default:
-				// If the queue is unexpectedly full on startup, mark the session errored to avoid waiters hanging.
-				err := errors.NewResourceBusyError("download queue full during recovery", nil)
-				dm.setSessionError(session, err)
+				// Keep the checkpoint on disk for an explicit retry. Workers
+				// start after this read transaction, so no queue space can free up here.
+				delete(dm.sessions, session.ID)
+				logging.Warn().Msg("Download queue full, deferring remaining checkpoints")
+				return errors.NewResourceBusyError("recovery queue full", nil)
 			}
 
 			logging.Info().
@@ -271,7 +284,7 @@ func (dm *DownloadManager) startWorkers() {
 func (dm *DownloadManager) worker() {
 	defer dm.workerWg.Done()
 
-	for {
+	for dm.ctx.Err() == nil {
 		select {
 		case id := <-dm.foreground:
 			dm.processDownload(id)
@@ -308,6 +321,10 @@ func (dm *DownloadManager) processDownload(id string) {
 
 	// Update session state
 	session.mutex.Lock()
+	if session.State != downloadQueued {
+		session.mutex.Unlock()
+		return
+	}
 	session.State = downloadStarted
 	session.StartTime = time.Now()
 	session.mutex.Unlock()
@@ -320,6 +337,27 @@ func (dm *DownloadManager) processDownload(id string) {
 		return
 	}
 
+	ctx := dm.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	release, err := dm.fs.pressure.acquire(ctx, 256<<10, session.Foreground)
+	if err != nil {
+		dm.setSessionError(session, err)
+		return
+	}
+	defer release()
+	expected := inode.Size()
+	if expected >= 1<<63 {
+		dm.setSessionError(session, fmt.Errorf("invalid download size"))
+		return
+	}
+	disk, err := dm.fs.reserveDisk(expected * 2)
+	if err != nil {
+		dm.setSessionError(session, err)
+		return
+	}
+	defer disk()
 	// Update file status
 	dm.fs.SetFileStatus(id, FileStatusInfo{
 		Status:    StatusDownloading,
@@ -341,9 +379,6 @@ func (dm *DownloadManager) processDownload(id string) {
 		}
 	}()
 
-	// Create a context for the download operation
-	ctx := context.Background()
-
 	// Create a retry config for the download operation
 	retryConfig := dm.retryConfig
 
@@ -363,7 +398,7 @@ func (dm *DownloadManager) processDownload(id string) {
 
 		// Download the file content
 		var downloadErr error
-		size, downloadErr = graph.GetItemContentStream(id, dm.auth, temp)
+		size, downloadErr = graph.StreamItem(ctx, id, dm.auth, temp, expected)
 		if downloadErr != nil {
 			return errors.Wrap(downloadErr, "failed to download file content")
 		}
@@ -577,6 +612,13 @@ func (dm *DownloadManager) QueueDownloadWithPriority(id string, priority Downloa
 	if dm.fs.protectedSave(id) {
 		return nil, errors.New("local edits prevent hydration")
 	}
+	// Serialize checkpoint creation with admission so a rejected caller
+	// cannot remove or replace another caller's checkpoint.
+	dm.admission.Lock()
+	defer dm.admission.Unlock()
+	if dm.ctx != nil && dm.ctx.Err() != nil {
+		return nil, context.Canceled
+	}
 	// Check if the file is already being downloaded
 	dm.mutex.RLock()
 	session, exists := dm.sessions[id]
@@ -603,7 +645,7 @@ func (dm *DownloadManager) QueueDownloadWithPriority(id string, priority Downloa
 	dm.completed.Delete(id)
 
 	// Create a new session with recovery capabilities
-	session = &DownloadSession{
+	session = &DownloadSession{Foreground: priority == DownloadPriorityForeground,
 		ID:                  id,
 		Path:                path,
 		State:               downloadQueued,
@@ -614,44 +656,38 @@ func (dm *DownloadManager) QueueDownloadWithPriority(id string, priority Downloa
 	}
 
 	// Initialize session for large files that support resumable downloads
-	if inode.DriveItem.Size > downloadChunkSize {
-		session.markAsResumable(inode.DriveItem.Size, downloadChunkSize)
+	if size := inode.Size(); size > downloadChunkSize {
+		session.markAsResumable(size, downloadChunkSize)
 	}
 
-	// Persist session to database for recovery
+	target := dm.queue
+	if session.Foreground {
+		target = dm.foreground
+	}
+	if len(target) == cap(target) {
+		dm.fs.transitionItemState(id, metadata.ItemStateGhost)
+		return nil, errors.NewResourceBusyError("download queue is full", nil)
+	}
 	if dm.db != nil {
-		contents, _ := json.Marshal(session)
-		dm.db.Batch(func(tx *bolt.Tx) error {
-			b, _ := tx.CreateBucketIfNotExists(bucketDownloads)
-			return b.Put([]byte(session.ID), contents)
-		})
+		contents, err := json.Marshal(session)
+		if err != nil {
+			return nil, err
+		}
+		if err = dm.db.Update(func(tx *bolt.Tx) error {
+			b, err := tx.CreateBucketIfNotExists(bucketDownloads)
+			if err != nil {
+				return err
+			}
+			return b.Put([]byte(id), contents)
+		}); err != nil {
+			dm.fs.transitionItemState(id, metadata.ItemStateGhost)
+			return nil, err
+		}
 	}
-
-	// Add to sessions map
 	dm.mutex.Lock()
 	dm.sessions[id] = session
 	dm.mutex.Unlock()
-
-	// Add to download queue
-	targetQueue := dm.queue
-	if priority == DownloadPriorityForeground {
-		targetQueue = dm.foreground
-	}
-	select {
-	case targetQueue <- id:
-		logging.Info().
-			Str("id", id).
-			Str("path", path).
-			Msg("File queued for download")
-	default:
-		// Queue is full, return error
-		dm.mutex.Lock()
-		delete(dm.sessions, id)
-		dm.mutex.Unlock()
-		queueErr := errors.NewResourceBusyError("download queue is full", nil)
-		dm.fs.transitionItemState(id, metadata.ItemStateGhost)
-		return nil, queueErr
-	}
+	target <- id // admission is the only sender after startup
 
 	return session, nil
 }
@@ -726,8 +762,13 @@ func (dm *DownloadManager) waitForDownload(id string, timeout time.Duration) err
 		case downloadErrored:
 			return err
 		default:
-			// Still in progress, wait a bit
-			time.Sleep(downloadWaitPollInterval)
+			// Queued sessions can outlive their workers on disk. A caller
+			// waiting on this mount must still return during shutdown.
+			select {
+			case <-dm.stopChan:
+				return context.Canceled
+			case <-time.After(downloadWaitPollInterval):
+			}
 		}
 	}
 }
@@ -735,7 +776,12 @@ func (dm *DownloadManager) waitForDownload(id string, timeout time.Duration) err
 // Stop stops the download manager and waits for all workers to finish
 func (dm *DownloadManager) Stop() {
 	logging.Info().Msg("Stopping download manager...")
-	close(dm.stopChan)
+	dm.stopOnce.Do(func() {
+		if dm.cancel != nil {
+			dm.cancel()
+		}
+		close(dm.stopChan)
+	})
 
 	// Get timeout from filesystem configuration
 	timeout := 5 * time.Second // Default fallback
@@ -743,6 +789,9 @@ func (dm *DownloadManager) Stop() {
 		timeout = dm.fs.timeoutConfig.DownloadWorkerShutdown
 	}
 
+	if dm.fs != nil && dm.fs.pressure != nil && dm.fs.pressure.Shutdown > 0 {
+		timeout = dm.fs.pressure.Shutdown
+	}
 	// Wait for all workers to finish with a timeout
 	done := make(chan struct{})
 	go func() {
@@ -755,6 +804,9 @@ func (dm *DownloadManager) Stop() {
 	case <-done:
 		logging.Info().Msg("Download manager stopped successfully")
 	case <-time.After(timeout):
+		if dm.fs != nil {
+			dm.fs.reportStall("download-manager")
+		}
 		logging.Warn().
 			Dur("timeout", timeout).
 			Msg("Timed out waiting for download manager to stop")
