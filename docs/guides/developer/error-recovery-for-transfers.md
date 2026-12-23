@@ -184,4 +184,4 @@ File status is updated throughout the recovery process:
 
 ## Testing
 
-Follow the [Docker test workflow](../../4-testing/README.md). Check the expected bytes after interruption, retry exhaustion and remount. The [recovery package](../../specs/001-recovery-and-status/tasks.md) lists outstanding verification work.
+Follow the [Docker test workflow](../../4-testing/README.md). Check the expected bytes after interruption, retry exhaustion and remount. The [recovery report](../../updates/2026-12-23-recovery-status.md) records verification and release limits.

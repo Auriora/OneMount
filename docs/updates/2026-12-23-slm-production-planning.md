@@ -6,7 +6,7 @@
 
 Established the [SLM backlog](../backlog/README.md) and [roadmap](../roadmap/README.md). The [source ledger](../backlog/sources.md) reconciles earlier issue lists, differing release claims and reported fixes. The [ticket crosswalk](../backlog/github.md) preserves the 85 open GitHub issues from the review date. Older issue lists retain their historical text.
 
-Three proposed packages cover [save integrity](../1-requirements/srs/3-specific-requirements.md#document-save-acceptance), [recovery and status](../specs/001-recovery-and-status/requirements.md) and [resource pressure](../specs/002-resource-pressure/requirements.md). All implementation and qualification tasks remain pending.
+Three proposed packages cover [save integrity](../1-requirements/srs/3-specific-requirements.md#document-save-acceptance), [recovery and status](../1-requirements/srs/3-specific-requirements.md#save-recovery-acceptance) and [resource pressure](../specs/002-resource-pressure/requirements.md). All implementation and qualification tasks remain pending.
 
 ## Verification
 

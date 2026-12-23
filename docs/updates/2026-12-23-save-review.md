@@ -43,4 +43,4 @@ The [requirements](../1-requirements/srs/3-specific-requirements.md#document-sav
 
 Spec 000 is the first completed package. The [archive index](../history/spec-archive-index.md) records the final Git revision. The user authorized closure after T001–T007. Deployment remains on hold.
 
-Spec 000 D001 follows [UC-FS-003](../1-requirements/srs/4-use-cases.md#L57). The local version keeps its name and the remote version requires a timestamped conflict copy. [Spec 001 T004](../specs/001-recovery-and-status/tasks.md) owns durable copies, notification and user resolution. [Spec 002 T005](../specs/002-resource-pressure/tasks.md) owns live conditional replacement and independent readback for each supported account type.
+Spec 000 D001 follows [UC-FS-003](../1-requirements/srs/4-use-cases.md#L57). The local version keeps its name and the remote version requires a timestamped conflict copy. [Spec 001 T004](../updates/2026-12-23-recovery-status.md) owns durable copies, notification and user resolution. [Spec 002 T005](../specs/002-resource-pressure/tasks.md) owns live conditional replacement and independent readback for each supported account type.
