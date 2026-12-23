@@ -9,15 +9,15 @@ last_reviewed: 2026-12-23
 
 # Tasks
 
-Read [requirements](requirements.md) and [design](design.md) together. T001–T004 have [local evidence](verification.md). T005.1 records the prepared protocol. T005.2–T005.5 and T006 are open. No live window has started.
+Read [requirements](requirements.md) and [design](design.md) together. T001–T004 have [local evidence](verification.md). T005.1 records the prepared protocol. T005.2–T005.8 and T006 are open. Follow dependencies in the order below. No live window has started.
 
 Host profiling can proceed while [Spec 003](../003-release-readiness/tasks.md) is open. T005.3 requires reviewed R004 findings and the verified scope of Specs 000 and 001.
 
 ## Task Dependency Graph
 
-T001 → T002 → T003 → T004 → T005.1 → T005.2 → T005.3 → T005.4 → T005.5 → T006
+T001 → T002 → T003 → T004 → T005.1 → T005.2 → T005.3 → T005.8 → T005.4 → T005.5 → T006
 
-Spec 003 T008 also gates T005.3. The earlier authorization for two synthetic files does not cover live qualification.
+T005.1 → T005.6 → T005.7 → T005.3. Spec 003 T008 also gates T005.3. The earlier authorization for two synthetic files does not cover live qualification.
 
 ## Implementation and verification
 
@@ -77,20 +77,44 @@ Freeze the resource budget and workload before measuring. Constrain the test con
   - Acceptance: Profile representative editing, directory details, transfer saturation and drain cycles with swap enabled and disabled in isolated workloads.
   - Evidence: Pending. Record agreed idle and post-drain RSS ranges, swap ceiling, sampling interval and host class.
 
+- [ ] T005.6 Build a persistent qualification runner and independent observer
+  - Depends on: T005.1
+  - Requirement: Requirement 5, AC1
+  - Property: CP-005
+  - Files: `scripts/timeout-test-wrapper.sh`, `tests/system`, `scripts/onlyoffice-save-probe.sh`
+  - Acceptance: Keep the candidate mount outside disposable probes. Verify mount and account identity before writes. Schedule real editor actions, capture expected generations independently, verify cloud bytes without the mount and record heartbeat, deadlines, resources and alerts.
+  - Evidence: Pending. Demonstrate the operator start, stop, evidence export and failure paths without credentials in artifacts.
+
+- [ ] T005.7 Rehearse the full schedule offline and prove failure detection
+  - Depends on: T005.6
+  - Requirement: Requirement 5, AC1
+  - Property: CP-005
+  - Files: `tests/system`, `docs/4-testing/resource-pressure-qualification.md`
+  - Acceptance: Compress the schedule in isolated fixtures. Detect a stale save even when local and remote agree, missed heartbeat, unmount, scheduler interruption and skipped probe. Prove a fault restart leaves the continuity mount intact.
+  - Evidence: Pending. Attach the expected and observed case ledger, alerts and rejection results. No time counts toward live evidence.
+
 - [ ] T005.3 Authorize fixtures and freeze the candidate
-  - Depends on: T005.2
+  - Depends on: T005.2, T005.7
   - Requirement: Requirement 5, AC1
   - Property: CP-005
   - Files: `docs/4-testing/resource-pressure-qualification.md`
-  - Acceptance: Require Spec 003 T008 clearance, approved disposable account classes, second client, synthetic workspace, allowed operations and duration. Freeze commit, binary digest, image, editor versions, cache format, mount settings, D001 limits, stopped cache backup and recovery build.
+  - Acceptance: Require Spec 003 T008 clearance, approved disposable account classes, second client, synthetic workspace, allowed operations and duration. Freeze both lanes, approved cadence, alert contacts, numeric deadlines, growth tolerance, commit, binary digest, image, editor versions, cache format, mount settings, D001 limits, stopped cache backup and recovery build.
   - Evidence: Pending. Record the approved matrix and manifest without credentials.
 
-- [ ] T005.4 Run the continuous mounted editor and cloud matrix
+- [ ] T005.8 Prove the frozen candidate with a supervised live smoke test
   - Depends on: T005.3
   - Requirement: Requirement 5, AC1
   - Property: CP-005
+  - Files: `tests/system`, `docs/4-testing/resource-pressure-qualification.md`
+  - Acceptance: With explicit authorization verify a mounted OnlyOffice edit of each format, independent remote bytes, delayed publication and reconnect per supported class. Confirm alerts and identity isolation.
+  - Evidence: Pending. Record reviewed comparisons and alert delivery before starting the clock.
+
+- [ ] T005.4 Run the continuous mounted editor and cloud matrix
+  - Depends on: T005.8
+  - Requirement: Requirement 5, AC1
+  - Property: CP-005
   - Files: `docs/4-testing/resource-pressure-qualification.md`
-  - Acceptance: Keep recovery and history enabled on one build for at least 168 consecutive hours. Exercise the mounted editing and fault scenarios in the [runbook](../../4-testing/resource-pressure-qualification.md#seven-consecutive-days) per account type including offline and idle cycles, renewal, throttling, process exits, disk refusal, conditional and multi-chunk publication, competing edits and ambiguous responses. Independently download published bytes and verify both conflict generations. Block unsafe replacement. Require zero lost acknowledgements, false confirmations, unexplained hangs or unbounded growth. Each fault must yield verified bytes or visible recovery. Stop on failure or a gap and restart the full window after remediation.
+  - Acceptance: Keep the continuity mount running with recovery and history enabled for at least 168 consecutive hours. Use a separate fault mount on the same build. Reconcile every scheduled slot and heartbeat. Exercise the mounted editing and fault scenarios in the [runbook](../../4-testing/resource-pressure-qualification.md#seven-consecutive-days) per account type including offline and idle cycles, renewal, throttling, process exits, disk refusal, conditional and multi-chunk publication, competing edits and ambiguous responses. Independently download published bytes and verify both conflict generations. Block unsafe replacement. Require zero lost acknowledgements, false confirmations, unexplained hangs or unbounded growth. Each fault must yield verified bytes or visible recovery. Stop on failure or a gap and restart the full window after remediation.
   - Evidence: Pending. Capture UTC events, daily resource trends and independent comparisons.
 
 - [ ] T005.5 Verify rollback and reconcile recovered revisions

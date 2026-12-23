@@ -15,7 +15,7 @@ P0 blocks a production writing recommendation. P1 covers resilience and verifica
 
 ## Save qualification
 
-[Spec 002](../specs/002-resource-pressure/tasks.md) separates the completed B017 protocol from host limits, candidate approval, live evidence, rollback and sign-off. The [Spec 003 task register](../specs/003-release-readiness/tasks.md#task-dependency-graph) lists the completed and open checks for each R004 item. T008 reviews the full set before candidate freeze.
+[Spec 002](../specs/002-resource-pressure/tasks.md) separates the completed B017 protocol from the missing persistent runner, rehearsal, host limits, candidate approval, supervised smoke test, live evidence, rollback and sign-off. The [Spec 003 task register](../specs/003-release-readiness/tasks.md#task-dependency-graph) lists the completed and open checks for each R004 item. T008 reviews the full set before candidate freeze.
 
 [Release evidence](../specs/003-release-readiness/verification.md) closes the local B019 inventory and records passing local B020 heap checks after an initial failure. Controlled pressure and representative desktop memory measurements remain open. B018 and B020–B024 remain with OneMount maintainers for R004 review.
 

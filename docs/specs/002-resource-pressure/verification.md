@@ -11,7 +11,7 @@ last_reviewed: 2026-12-23
 
 ## Scope
 
-The [local evidence](../../updates/2026-12-23-resource-pressure.md) covers T001–T004 on a working tree based on ba5dcd2. T005.1 documents the protocol. T005.2–T005.5 and T006 remain open. No live run has started. See [traceability](traceability.md).
+The [local evidence](../../updates/2026-12-23-resource-pressure.md) covers T001–T004 on a working tree based on ba5dcd2. T005.1 documents the protocol. T005.2–T005.8 and T006 remain open. No live run has started. See [traceability](traceability.md).
 
 ## Quality Gates
 
@@ -23,7 +23,10 @@ The [local evidence](../../updates/2026-12-23-resource-pressure.md) covers T001�
 | CP-004 bounded cancellation | yes | passed locally | PressureWorkers with blocked transfers, queued waiter cancellation and journal reopen |
 | T005.1 protocol | yes | documented | [Live runbook](../../4-testing/resource-pressure-qualification.md) defines scenarios and stop rules |
 | T005.2 host limits | yes | open | D001 RSS range, swap ceiling and sampling interval by host |
-| T005.3 candidate freeze | yes | blocked | Spec 003 T008, D001, authorized matrix and candidate manifest pending |
+| T005.6 persistent runner | yes | open | Existing tests tear down the mount or upload outside it. See [capability review](../../4-testing/resource-pressure-qualification.md#what-is-ready). |
+| T005.7 rehearsal | yes | blocked | Verify missed events, stale bytes, wrong mount and isolated restart handling before live use |
+| T005.3 candidate freeze | yes | blocked | Rehearsal, Spec 003 T008, D001, authorized matrix and candidate manifest pending |
+| T005.8 live smoke | yes | blocked | No frozen candidate, approved dual fixtures or supervised comparisons |
 | T005.4 live window | yes | blocked | No 168-hour timeline or independent account matrix yet |
 | T005.5 rollback | yes | open | Duplicate-cache recovery and independent comparisons pending |
 | CP-005 live qualification | yes | blocked | Requires all T005 checks before T006 review |

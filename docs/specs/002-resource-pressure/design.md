@@ -41,13 +41,13 @@ Profiling may start independently. T005.3 requires Specs 000 and 001 and reviewe
 | CP-002 | Serialize reservations and report capacity warnings. Inject real short writes and sync failures on a constrained test volume. | T002 |
 | CP-003 | Use separate container limits and capture sanitized OOM events, exit reason, restart count and edit markers. | T003 |
 | CP-004 | Replace detached retries with bounded admission and ensure cancellation releases locks, credits and worker ownership. | T004 |
-| CP-005 | Repeat editor saves, auth expiry, concurrent edits, throttling, abrupt exits and restarts. Check conditional replacement and independent conflict readback per account type. Stop qualification on first mismatch and preserve evidence. | T005.1, T005.2, T005.3, T005.4, T005.5 |
+| CP-005 | Repeat editor saves, auth expiry, concurrent edits, throttling, abrupt exits and restarts. Check conditional replacement and independent conflict readback per account type. Stop qualification on first mismatch and preserve evidence. | T005.1, T005.2, T005.6, T005.7, T005.3, T005.8, T005.4, T005.5 |
 
 ## Qualification sequence
 
 The [runbook](../../4-testing/resource-pressure-qualification.md) defines the prepared protocol. Use representative directory browsing and attribute requests alongside the transfer workload when selecting D001 limits. The B020 post-GC fixture heap threshold cannot establish process RSS or swap limits. Collect the idle baseline and post-drain series for the candidate host.
 
-After Spec 003 T008, freeze the reviewed candidate, approved operations and fixtures. Keep each isolated mount running between bounded probes apart from recorded fault injections. Capture one continuous UTC timeline for at least 168 hours. A changed build, missing observation, unexplained hang or mismatch invalidates the run. Preserve the cache and repeat the full window after remediation. Rehearse rollback on a duplicate before promotion.
+The [runner gap analysis](../../4-testing/resource-pressure-qualification.md#what-is-ready) shows why repeating short tests cannot qualify a long-lived mount. Build the scheduler and observer under T005.6 and rehearse failure detection under T005.7 in parallel with host profiling. After Spec 003 T008, freeze the reviewed candidate, approved operations, numeric deadlines, workload and isolated fixtures. Require the T005.8 live smoke test before starting the clock. Keep the continuity mount alive while the separate fault mount experiences planned interruptions. An observer outside both captures evidence throughout. Capture one continuous UTC timeline for at least 168 hours. A changed build, missing observation, unexplained hang or mismatch invalidates the run. Preserve the cache and repeat the full window after remediation. Rehearse rollback on a duplicate before promotion.
 
 ## Operational Considerations
 
