@@ -2,6 +2,12 @@
 
 Newest entries first.
 
+- **2026-12-23** – [Qualification and release task split](./2026-12-23-qualification-tasks.md)
+
+- **2026-12-23** – [Directory memory and mounted listings](./2026-12-23-directory-memory.md)
+
+- **2026-12-23** – [Release readiness and mounted editor rehearsal](./2026-12-23-release-readiness.md)
+
 - **2026-12-23** – [Resource pressure and production hold](./2026-12-23-resource-pressure.md)
 
 - **2026-12-23** – [Recovery, status and revision history](./2026-12-23-recovery-status.md)

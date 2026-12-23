@@ -19,7 +19,11 @@ Coverage describes allocation to design, tasks and verification only. See [verif
 | T002 | Requirement 2 | AC1 | design.md#requirement-coverage | B014, CP-002 | Reserved and available byte measurements plus export comparisons | docs/1-requirements/srs/3-specific-requirements.md | none |
 | T003 | Requirement 3 | AC1 | design.md#requirement-coverage | B015, CP-003 | Four victim and swap combinations plus a no-pressure control | docs/1-requirements/srs/3-specific-requirements.md | none |
 | T004 | Requirement 4 | AC1 | design.md#requirement-coverage | B016, CP-004 | Race-enabled stress report with worker counts, lock waits and timeout results | docs/1-requirements/srs/3-specific-requirements.md | none |
-| T005 | Requirement 5 | AC1 | design.md#requirement-coverage | B017, CP-005 | Build ID, fault timeline, daily resource trends, independent downloads and live conflict checks by account type, rollback exercise and signed disposition | docs/1-requirements/srs/3-specific-requirements.md | D001 |
+| T005.1 | Requirement 5 | AC1 | design.md#requirement-coverage | B017, CP-005 | Define account isolation, fault scenarios, independent readback, stop rules, resource sampling and rollback. | docs/4-testing/resource-pressure-qualification.md | none |
+| T005.2 | Requirement 5 | AC1 | design.md#requirement-coverage | B017, CP-005 | Profile representative editing, directory details, transfer saturation and drain cycles with swap enabled and disabled in isolated workloads. | docs/4-testing/resource-pressure-qualification.md | D001 |
+| T005.3 | Requirement 5 | AC1 | design.md#requirement-coverage | B017, CP-005 | Require Spec 003 T008 clearance, approved disposable account classes, second client, synthetic workspace, allowed operations and duration. Freeze commit, binary digest, image, editor versions, cache format, mount settings, D001 limits, stopped cache backup and recovery build. | docs/4-testing/resource-pressure-qualification.md | D001 |
+| T005.4 | Requirement 5 | AC1 | design.md#requirement-coverage | B017, CP-005 | Keep recovery and history enabled on one build for at least 168 consecutive hours. Exercise the mounted editing and fault scenarios in the [runbook](../../4-testing/resource-pressure-qualification.md#seven-consecutive-days) per account type including offline and idle cycles, renewal, throttling, process exits, disk refusal, conditional and multi-chunk publication, competing edits and ambiguous responses. Independently download published bytes and verify both conflict generations. Block unsafe replacement. Require zero lost acknowledgements, false confirmations, unexplained hangs or unbounded growth. Each fault must yield verified bytes or visible recovery. Stop on failure or a gap and restart the full window after remediation. | docs/4-testing/resource-pressure-qualification.md | D001 |
+| T005.5 | Requirement 5 | AC1 | design.md#requirement-coverage | B017, CP-005 | Use a duplicate stopped cache to test legacy migration, incompatible rollback and recovery without risking the original. Verify offline startup, forced unmount, reboot, export and independent readback. | docs/4-testing/resource-pressure-qualification.md | none |
 | T006 | Requirement 1, Requirement 2, Requirement 3, Requirement 4, Requirement 5 | AC1 | design.md#validation-strategy | Documentation and rollout | Evidence review | docs/4-testing/manual-crash-recovery-testing.md | D001 |
 
 ## Requirement To Delivery Matrix
@@ -30,7 +34,7 @@ Coverage describes allocation to design, tasks and verification only. See [verif
 | Requirement 2 | should-have | AC1 | design.md#requirement-coverage | T002, T006 | Reserved and available byte measurements plus export comparisons | docs/1-requirements/srs/3-specific-requirements.md | complete | none |
 | Requirement 3 | should-have | AC1 | design.md#requirement-coverage | T003, T006 | Four victim and swap combinations plus a no-pressure control | docs/1-requirements/srs/3-specific-requirements.md | complete | none |
 | Requirement 4 | should-have | AC1 | design.md#requirement-coverage | T004, T006 | Race-enabled stress report with worker counts, lock waits and timeout results | docs/1-requirements/srs/3-specific-requirements.md | complete | none |
-| Requirement 5 | must-have | AC1 | design.md#requirement-coverage | T005, T006 | Build ID, fault timeline, daily resource trends, independent downloads and live conflict checks by account type, rollback exercise and signed disposition | docs/1-requirements/srs/3-specific-requirements.md | complete | none |
+| Requirement 5 | must-have | AC1 | design.md#requirement-coverage | T005.1, T005.2, T005.3, T005.4, T005.5, T006 | Build ID, fault timeline, daily resource trends, independent downloads and live conflict checks by account type, rollback exercise and signed disposition | docs/1-requirements/srs/3-specific-requirements.md | complete | none |
 
 ## Correctness Property Coverage
 
@@ -40,7 +44,7 @@ Coverage describes allocation to design, tasks and verification only. See [verif
 | CP-002 | Requirement 2 | design.md#requirement-coverage | T002 | Reserved and available byte measurements plus export comparisons | External writers can consume free space after admission |
 | CP-003 | Requirement 3 | design.md#requirement-coverage | T003 | Four victim and swap combinations plus a no-pressure control | Injected exits do not identify the original cause |
 | CP-004 | Requirement 4 | design.md#requirement-coverage | T004 | Race-enabled stress report with worker counts, lock waits and timeout results | Blocked transfers and queued cancellation verified locally |
-| CP-005 | Requirement 5 | design.md#requirement-coverage | T005 | Build ID, fault timeline, daily resource trends, independent downloads and live conflict checks by account type, rollback exercise and signed disposition | Blocked on R004 and live qualification |
+| CP-005 | Requirement 5 | design.md#requirement-coverage | T005.1, T005.2, T005.3, T005.4, T005.5 | Build ID, fault timeline, daily resource trends, independent downloads and live conflict checks by account type, rollback exercise and signed disposition | Blocked on R004 and live qualification |
 
 ## Design To Implementation Matrix
 
@@ -50,14 +54,14 @@ Coverage describes allocation to design, tasks and verification only. See [verif
 | design.md#requirement-coverage | Requirement 2 | T002 | internal/fs/cache.go, internal/fs/content_cache.go, internal/fs/file_operations.go | Reserved and available byte measurements plus export comparisons | complete | none |
 | design.md#requirement-coverage | Requirement 3 | T003 | internal/fs/pressure_process_test.go | Four victim and swap combinations plus a no-pressure control | complete | none |
 | design.md#requirement-coverage | Requirement 4 | T004 | internal/fs/mutation_queue.go, internal/fs/download_manager.go, internal/fs/upload_manager.go | Race-enabled stress report with worker counts, lock waits and timeout results | complete | none |
-| design.md#requirement-coverage | Requirement 5 | T005 | docs/4-testing/resource-pressure-qualification.md | Build ID, fault timeline, daily resource trends, independent downloads and live conflict checks by account type, rollback exercise and signed disposition | complete | none |
+| design.md#requirement-coverage | Requirement 5 | T005.1, T005.2, T005.3, T005.4, T005.5 | docs/4-testing/resource-pressure-qualification.md | Build ID, fault timeline, daily resource trends, independent downloads and live conflict checks by account type, rollback exercise and signed disposition | complete | none |
 
 ## Open Decision Impact
 
 | Decision ID | Blocks | Affected Requirements | Affected Tasks | Resolution Needed |
 |---|---|---|---|---|
-| D001 | Production rollout | Requirement 1 | T001, T005, T006 | Freeze host-specific RSS range and sampling interval before live qualification |
+| D001 | Production rollout | Requirement 1, Requirement 5 | T001, T005.2, T005.3, T005.4, T006 | Freeze host-specific RSS range and sampling interval before live qualification |
 
 ## Maintenance Notes
 
-Update task and property mappings when scope changes. Record the D001 decision in [design](design.md#open-questions) and attach the resulting test evidence before release review.
+Complete coverage means every requirement has a mapped check. See [verification](verification.md) for execution status. Record the D001 decision in [design](design.md#open-questions) and attach the resulting test evidence before release review.

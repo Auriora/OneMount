@@ -1,5 +1,7 @@
 # OneMount Test Environment Setup
 
+See [live isolation](release-readiness.md#live-isolation) for explicit system test opt-ins. The default read-only file reference cannot persist renewal and can retain an old login inside a running container.
+
 ## Overview
 
 This document describes the test environment setup for OneMount, including Docker configuration, reference-based authentication, and test data.

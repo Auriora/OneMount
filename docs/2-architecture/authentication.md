@@ -44,24 +44,13 @@ For detailed sequence diagrams, see [auth-sequence-diagram.puml](resources/auth-
 
 ### Authentication Process
 
-1. **Check for existing tokens** at account-based storage location
-2. **If tokens exist**:
-   - Load tokens from file
-   - Check expiration
-   - Refresh if expired
-   - Save refreshed tokens
-3. **If tokens don't exist or refresh fails**:
-   - Initiate OAuth2 flow (interactive or headless)
-   - User authenticates with Microsoft
-   - Receive access token and refresh token
-   - Save tokens to account-based storage with 0600 permissions
+1. Resolve the registered account. When a fallback identifies an unregistered account, prefer its current account file before renewal.
+2. Load an existing login and use its recorded expiry. A mount may retain cached access after renewal fails. A background request that needs a fresh login returns an authentication error.
+3. For a missing login or explicit `--auth-only`, complete sign-in and check the service identity before replacing the account file. A cancelled replacement keeps the previous login.
 
 ### Token Refresh
 
-- Access tokens expire after ~1 hour
-- Refresh tokens are long-lived (typically 90 days)
-- Automatic refresh occurs before API requests when token is expired
-- If refresh fails, user must re-authenticate
+Concurrent refreshes on the same Auth object share an exchange. Save the new login through a private 0600 file and atomic rename. Failure to renew may require explicit sign-in. See [renewal in Docker](../4-testing/release-readiness.md#live-isolation).
 
 ## Account-Based Token Storage
 
@@ -73,7 +62,7 @@ Tokens are stored using account identity (email hash) rather than mount point lo
 {cacheDir}/accounts/{account-hash}/auth_tokens.json
 ```
 
-The cache root normally resolves to `~/.cache/onemount`. [The path helper](../../internal/graph/oauth2_account_storage.go#L49) takes the first 16 hexadecimal characters of the SHA-256 digest of the trimmed, lowercased email address.
+The cache root normally resolves to `~/.cache/onemount`. [The path helper](../../internal/graph/oauth2_account_storage.go) takes the first 16 hexadecimal characters of the SHA-256 digest of the trimmed, lowercased email address.
 
 ### Benefits
 
@@ -81,7 +70,7 @@ Each account has a preferred token path independent of the mount location. Old c
 
 ### Implementation
 
-The [CLI authentication entry point](../../internal/graph/oauth2.go#L589) resolves the account from the mount registry before searching for credentials.
+The [CLI authentication entry point](../../internal/graph/oauth2.go) resolves the account from the mount registry before searching for credentials.
 
 ### Token Lookup with Fallback
 
@@ -97,7 +86,7 @@ If the account email is known, the lookup attempts migration from a fallback loc
 
 ### Storage protection
 
-[SaveAuthTokens](../../internal/graph/oauth2.go#L64) serializes the Auth structure as JSON, including the access and refresh tokens. Application-level encryption is pending under [B024](../backlog/README.md). File permissions restrict access. Separate host storage protection may also apply.
+[SaveAuthTokens](../../internal/graph/oauth2.go) serializes the Auth structure as JSON, including the access and refresh tokens. Application-level encryption is pending under [B024](../backlog/README.md). File permissions restrict access. Separate host storage protection may also apply.
 
 ### File Permissions
 
@@ -225,7 +214,7 @@ The launcher uses the registry to:
 
 ### Automatic Migration
 
-[Account lookup](../../internal/graph/oauth2_account_storage.go#L112) checks a known account, then the instance path and the legacy cache root. Migration copies credentials to account storage when the identity is available. If copying fails, lookup can return the older path. [Authentication](../../internal/graph/oauth2.go#L589) can also discover the account after loading the old file.
+[Account lookup](../../internal/graph/oauth2_account_storage.go) checks a known account, then the instance path and the legacy cache root. Migration copies credentials to account storage when the identity is available. If copying fails, lookup can return the older path. [Authentication](../../internal/graph/oauth2.go) can also discover the account after loading the old file.
 
 ### Backward Compatibility
 

@@ -1,5 +1,7 @@
 # Test Labeling Summary
 
+This historical count predates the [current test inventory](../4-testing/release-readiness.md#test-selection). See the [2026-12-23 measurements](../specs/003-release-readiness/verification.md).
+
 **Date**: January 22, 2026  
 **Task**: 46.1.2 - Label all unlabeled tests  
 **Status**: COMPLETED

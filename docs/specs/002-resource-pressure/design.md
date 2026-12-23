@@ -31,7 +31,7 @@ Reserve disk capacity across concurrent writers before staging and check actual 
 
 ## Low-Level Design
 
-Profiling may start independently. T005 requires Specs 000 and 001 and reviewed R004 findings. Apply the configurable limit to the whole transfer pipeline, including serialization, with per-mount shares of a process-wide ceiling. Keep only bounded metadata in queues. Use separate memory and disk counters. A pressure failure must leave enough capacity to record errors. Measure idle baseline and sample after each queue drain to distinguish steady-state retention from growth.
+Profiling may start independently. T005.3 requires Specs 000 and 001 and reviewed R004 findings. Apply the configurable limit to the whole transfer pipeline, including serialization, with per-mount shares of a process-wide ceiling. Keep only bounded metadata in queues. Use separate memory and disk counters. A pressure failure must leave enough capacity to record errors. Measure idle baseline and sample after each queue drain to distinguish steady-state retention from growth.
 
 ## Correctness Property Coverage
 
@@ -41,7 +41,13 @@ Profiling may start independently. T005 requires Specs 000 and 001 and reviewed 
 | CP-002 | Serialize reservations and report capacity warnings. Inject real short writes and sync failures on a constrained test volume. | T002 |
 | CP-003 | Use separate container limits and capture sanitized OOM events, exit reason, restart count and edit markers. | T003 |
 | CP-004 | Replace detached retries with bounded admission and ensure cancellation releases locks, credits and worker ownership. | T004 |
-| CP-005 | Repeat editor saves, auth expiry, concurrent edits, throttling, abrupt exits and restarts. Check conditional replacement and independent conflict readback per account type. Stop qualification on first mismatch and preserve evidence. | T005 |
+| CP-005 | Repeat editor saves, auth expiry, concurrent edits, throttling, abrupt exits and restarts. Check conditional replacement and independent conflict readback per account type. Stop qualification on first mismatch and preserve evidence. | T005.1, T005.2, T005.3, T005.4, T005.5 |
+
+## Qualification sequence
+
+The [runbook](../../4-testing/resource-pressure-qualification.md) defines the prepared protocol. Use representative directory browsing and attribute requests alongside the transfer workload when selecting D001 limits. The B020 post-GC fixture heap threshold cannot establish process RSS or swap limits. Collect the idle baseline and post-drain series for the candidate host.
+
+After Spec 003 T008, freeze the reviewed candidate, approved operations and fixtures. Keep each isolated mount running between bounded probes apart from recorded fault injections. Capture one continuous UTC timeline for at least 168 hours. A changed build, missing observation, unexplained hang or mismatch invalidates the run. Preserve the cache and repeat the full window after remediation. Rehearse rollback on a duplicate before promotion.
 
 ## Operational Considerations
 

@@ -249,3 +249,7 @@ Track metrics:
 | Date | Version | Author | Changes |
 |------|---------|--------|---------|
 | 2025-01-21 | 1.0 | AI Agent | Initial version |
+
+## Implementation review on 2026-12-23
+
+Recursive metadata prefetch uses background priority. It defers work offline and resumes on reconnect. Depth 100 starts another batch, so it does not cap total tree size. Mount cancellation and request timeouts now reach the Graph children request. [Measurements](../../specs/003-release-readiness/verification.md) distinguish payload-free metadata from retained inode memory. Clean file metadata is stored in batches. Plain FUSE listings defer kernel numbering until lookup. Clean packed directories can serve attributes from stored metadata and defer full node creation until open. Both the 50 ms cached target and 20% retained heap target passed on synthetic trees. B020 still needs representative file manager measurements, especially when clients request attributes for every file. There is no verified production memory bound for a full traversal.

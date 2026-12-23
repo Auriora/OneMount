@@ -12,13 +12,13 @@ The configured cache root defaults to the OneMount directory under the user's XD
 | 2 | `<instance>/auth_tokens.json` | A mount instance is available |
 | 3 | `auth_tokens.json` | Legacy fallback |
 
-Use [GetAuthTokensPathByAccount](../../../internal/graph/oauth2_account_storage.go#L49) to construct the first path. The directory uses the first 16 hexadecimal characters of SHA-256 over the trimmed, lowercase email. This identifies a directory. [SaveAuthTokens](../../../internal/graph/oauth2.go#L64) writes JSON containing credentials. New directories request 0700 and new files request 0600. Protect existing files and backups accordingly.
+Use [GetAuthTokensPathByAccount](../../../internal/graph/oauth2_account_storage.go) to construct the first path. The directory uses the first 16 hexadecimal characters of SHA-256 over the trimmed, lowercase email. This identifies a directory. [SaveAuthTokens](../../../internal/graph/oauth2.go) writes JSON containing credentials. New directories request 0700 and new files request 0600. Protect existing files and backups accordingly.
 
 ## Automatic migration
 
-1. [AuthenticateWithAccountStorage](../../../internal/graph/oauth2.go#L589) resolves the account from the mount registry when possible.
-2. [FindAuthTokens](../../../internal/graph/oauth2_account_storage.go#L112) checks the paths above. With a known identity it tries to migrate an older file. A failed migration can leave the old path in use.
-3. When identity becomes available only after loading a token, the caller can retry migration. A fresh login starts with a temporary path and attempts account storage once the account is known.
+1. [AuthenticateWithAccountStorage](../../../internal/graph/oauth2.go) resolves the account from the mount registry. A missing registry permits fallback. An unreadable or malformed registry stops sign-in so that no fallback can silently replace an existing binding.
+2. [FindAuthTokens](../../../internal/graph/oauth2_account_storage.go) checks the paths above. With a known identity it tries to migrate an older file. A failed migration can leave the old path in use.
+3. If the registry lacks an account, resolve the fallback identity and check its canonical path before renewal. A fresh login stays in memory until the account is verified. Replacement uses a private temporary file in the destination directory and an atomic rename.
 4. [CleanupOldTokens](../../../internal/graph/oauth2_account_storage.go) requires matching account identities, an unexpired replacement access token and a refresh token. The first successful local check with a matching fallback creates `auth_tokens.json.verified` in the account directory. Cleanup waits at least 90 days from that marker and retains fallbacks modified afterwards. Refreshes do not reset the clock. A new migration resets it. Local checks cannot establish whether Microsoft has revoked a token.
 
 ## Troubleshooting

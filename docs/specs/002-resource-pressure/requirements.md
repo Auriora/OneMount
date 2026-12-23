@@ -83,7 +83,7 @@ As a document owner, I want OneMount to demonstrate recovery throughout the soak
 
 #### Acceptance Criteria
 
-1. IF a release build undergoes qualification, THEN THE SYSTEM SHALL demonstrate recovery throughout the soak. Zero lost acknowledged revisions, false confirmations, unexplained hangs or unbounded memory growth. Every injected fault ends in verified remote bytes or an explicit recoverable state. For each supported account type, exercise live conditional replacement, concurrent edits, ambiguous responses and multi-chunk uploads through a mounted editor. Download independently and verify both versions on conflict. Block replacement where version checks are unsupported.
+1. IF a release build undergoes qualification, THEN THE SYSTEM SHALL demonstrate recovery over at least 168 consecutive hours on one frozen candidate with a persistent isolated mount per supported account type. Exercise active editing, idle and drain cycles, planned faults and independent cloud readback. Stop on a discrepancy, observation gap or unexplained hang. Preserve evidence and restart the entire window after remediation. Zero lost acknowledged revisions, false confirmations, unexplained hangs or unbounded memory growth. Every injected fault ends in verified remote bytes or an explicit recoverable state. For each supported account type, exercise live conditional replacement, concurrent edits, ambiguous responses and multi-chunk uploads through a mounted editor. Download independently and verify both versions on conflict. Block replacement where version checks are unsupported.
 
 ## Correctness Properties
 
@@ -95,4 +95,4 @@ As a document owner, I want OneMount to demonstrate recovery throughout the soak
 
 ## Success Criteria
 
-All required cases have reproducible evidence. Record any optional deferral against its backlog ID before sign-off.
+Require a reviewed host budget, approved disposable fixtures, a complete UTC timeline, rollback on a duplicate cache and a signed disposition. All required cases must have reproducible evidence. Record any optional deferral against its backlog ID before sign-off.

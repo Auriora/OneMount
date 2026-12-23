@@ -9,13 +9,15 @@ last_reviewed: 2026-12-23
 
 # Tasks
 
-Read [requirements](requirements.md) and [design](design.md) together. T001–T004 have [local evidence](verification.md). T005 and T006 remain open under the production hold.
+Read [requirements](requirements.md) and [design](design.md) together. T001–T004 have [local evidence](verification.md). T005.1 records the prepared protocol. T005.2–T005.5 and T006 are open. No live window has started.
 
-Profiling may start independently. T005 requires Specs 000 and 001 and reviewed R004 findings.
+Host profiling can proceed while [Spec 003](../003-release-readiness/tasks.md) is open. T005.3 requires reviewed R004 findings and the verified scope of Specs 000 and 001.
 
 ## Task Dependency Graph
 
-T001 → T002 → T003 → T004 → T005 → T006
+T001 → T002 → T003 → T004 → T005.1 → T005.2 → T005.3 → T005.4 → T005.5 → T006
+
+Spec 003 T008 also gates T005.3. The earlier authorization for two synthetic files does not cover live qualification.
 
 ## Implementation and verification
 
@@ -57,20 +59,53 @@ Freeze the resource budget and workload before measuring. Constrain the test con
   - Acceptance: Saturate workers while cancelling operations and shutting down. Workers remain within configured bounds and drain by the configured timeout or report a visible stall. No dirty record is abandoned.
   - Evidence: `./scripts/test-resource-pressure.sh` exit 0. TestIT_FS_PressureWorkers saturated two workers and 128 jobs, rejected overflow, cancelled blocked transfers and a queued waiter, drained within 38 ms and reopened the pending revision. [Measurements](../../updates/2026-12-23-resource-pressure.md#verification).
 
-- [~] T005 Qualify production editing with fault injection, real cloud readback and a seven-day soak
+### T005 Qualify production editing with fault injection, real cloud readback and a seven-day soak
+
+- [x] T005.1 Document the live qualification protocol
   - Depends on: T004
   - Requirement: Requirement 5, AC1
   - Property: CP-005
   - Files: `docs/4-testing/resource-pressure-qualification.md`
-  - Approach: Repeat editor saves, auth expiry, concurrent edits, throttling, abrupt exits and restarts. Stop qualification on first mismatch and preserve evidence.
-  - Acceptance: Exercise the release candidate for seven consecutive days with local save and recovery features enabled. Zero lost acknowledged revisions, false confirmations, unexplained hangs or unbounded memory growth. Every injected fault ends in verified remote bytes or an explicit recoverable state. For each supported account type, exercise live conditional replacement, concurrent edits, ambiguous responses and multi-chunk uploads through a mounted editor. Download independently and verify both versions on conflict. Block replacement where version checks are unsupported.
-  - Evidence: [Qualification protocol](../../4-testing/resource-pressure-qualification.md) prepared. D001 host limits remain provisional. Live execution blocked on reviewed R004 findings, approved disposable account coverage and fixtures, a frozen release build and RSS range. No seven-day run, rollback exercise or signed disposition yet.
+  - Acceptance: Define account isolation, fault scenarios, independent readback, stop rules, resource sampling and rollback.
+  - Evidence: [Qualification protocol](../../4-testing/resource-pressure-qualification.md) inspected. The procedure is documented. Execution remains open.
+
+- [ ] T005.2 Agree host limits and sampling for D001
+  - Depends on: T005.1
+  - Requirement: Requirement 5, AC1
+  - Property: CP-005
+  - Files: `docs/4-testing/resource-pressure-qualification.md`
+  - Acceptance: Profile representative editing, directory details, transfer saturation and drain cycles with swap enabled and disabled in isolated workloads.
+  - Evidence: Pending. Record agreed idle and post-drain RSS ranges, swap ceiling, sampling interval and host class.
+
+- [ ] T005.3 Authorize fixtures and freeze the candidate
+  - Depends on: T005.2
+  - Requirement: Requirement 5, AC1
+  - Property: CP-005
+  - Files: `docs/4-testing/resource-pressure-qualification.md`
+  - Acceptance: Require Spec 003 T008 clearance, approved disposable account classes, second client, synthetic workspace, allowed operations and duration. Freeze commit, binary digest, image, editor versions, cache format, mount settings, D001 limits, stopped cache backup and recovery build.
+  - Evidence: Pending. Record the approved matrix and manifest without credentials.
+
+- [ ] T005.4 Run the continuous mounted editor and cloud matrix
+  - Depends on: T005.3
+  - Requirement: Requirement 5, AC1
+  - Property: CP-005
+  - Files: `docs/4-testing/resource-pressure-qualification.md`
+  - Acceptance: Keep recovery and history enabled on one build for at least 168 consecutive hours. Exercise the mounted editing and fault scenarios in the [runbook](../../4-testing/resource-pressure-qualification.md#seven-consecutive-days) per account type including offline and idle cycles, renewal, throttling, process exits, disk refusal, conditional and multi-chunk publication, competing edits and ambiguous responses. Independently download published bytes and verify both conflict generations. Block unsafe replacement. Require zero lost acknowledgements, false confirmations, unexplained hangs or unbounded growth. Each fault must yield verified bytes or visible recovery. Stop on failure or a gap and restart the full window after remediation.
+  - Evidence: Pending. Capture UTC events, daily resource trends and independent comparisons.
+
+- [ ] T005.5 Verify rollback and reconcile recovered revisions
+  - Depends on: T005.4
+  - Requirement: Requirement 5, AC1
+  - Property: CP-005
+  - Files: `docs/4-testing/resource-pressure-qualification.md`
+  - Acceptance: Use a duplicate stopped cache to test legacy migration, incompatible rollback and recovery without risking the original. Verify offline startup, forced unmount, reboot, export and independent readback.
+  - Evidence: Pending. Attach recovery results for every generation and route failures before sign-off.
 
 ## Review and promotion
 
 - [ ] T006 Review evidence and promote verified behavior
-  - Depends on: T005
+  - Depends on: T005.5
   - Requirement: Requirement 1, Requirement 2, Requirement 3, Requirement 4, Requirement 5
   - Files: `docs/1-requirements/srs/3-specific-requirements.md`, `docs/2-architecture/software-design-specification.md`, `docs/3-implementation/offline-functionality.md`, `docs/4-testing/manual-crash-recovery-testing.md`
-  - Acceptance: Reviewers check fault evidence, privacy and rollback. Update the backlog and roadmap with verified outcomes and explicitly route residuals.
+  - Acceptance: Reviewers sign a dated disposition covering the build, fault evidence, privacy, rollback and residual risks. Missing signatures or failed gates keep the release on hold. Update the backlog and roadmap with verified outcomes and explicitly route residuals.
   - Evidence: Pending. Reviewed coverage matrix, documentation diff and recovery exercise.

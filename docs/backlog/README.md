@@ -15,6 +15,10 @@ P0 blocks a production writing recommendation. P1 covers resilience and verifica
 
 ## Save qualification
 
+[Spec 002](../specs/002-resource-pressure/tasks.md) separates the completed B017 protocol from host limits, candidate approval, live evidence, rollback and sign-off. The [Spec 003 task register](../specs/003-release-readiness/tasks.md#task-dependency-graph) lists the completed and open checks for each R004 item. T008 reviews the full set before candidate freeze.
+
+[Release evidence](../specs/003-release-readiness/verification.md) closes the local B019 inventory and records passing local B020 heap checks after an initial failure. Controlled pressure and representative desktop memory measurements remain open. B018 and B020–B024 remain with OneMount maintainers for R004 review.
+
 B001–B006 are done for the [reviewed save scope](../updates/2026-12-23-save-review.md). The [acceptance criteria](../1-requirements/srs/3-specific-requirements.md#document-save-acceptance) and [recovery procedure](../4-testing/manual-crash-recovery-testing.md) remain authoritative. B007–B012 cover the [verified recovery scope](../updates/2026-12-23-recovery-status.md). Release qualification continues under the following items, owned by OneMount maintainers.
 
 | Route | Remaining evidence |
@@ -46,13 +50,13 @@ B001–B006 are done for the [reviewed save scope](../updates/2026-12-23-save-re
 | B015 | done | Distinguish editor termination from mount failure under memory and swap pressure | P1 | R003 | docs/1-requirements/srs/3-specific-requirements.md#resource-pressure-acceptance |
 | B016 | done | Bound worker lifetime, cancellation and lock waits under load | P1 | R003 | docs/1-requirements/srs/3-specific-requirements.md#resource-pressure-acceptance |
 | B017 | promoted | Qualify production editing with fault injection, real cloud readback and a seven-day soak | P0 | R003 | docs/specs/002-resource-pressure/requirements.md |
-| B018 | proposed | Verify account migration, launcher discovery, refresh and multi-account isolation | P1 | R004 | docs/backlog/sources.md |
-| B019 | proposed | Recheck test labels, QuickXORHash vectors, fixture realism and interactive auth isolation | P1 | R004 | docs/backlog/sources.md |
-| B020 | proposed | Measure directory prefetch and first listing correctness, complete manual checks and ADR | P1 | R004 | docs/backlog/sources.md |
-| B021 | proposed | Replace sleep-based tests, simplify mocks and finish integration, UI and property coverage | P1 | R004 | docs/backlog/sources.md |
-| B022 | proposed | Validate virtual volume metadata, xattrs, status discovery, Nemo and D-Bus performance | P1 | R004 | docs/backlog/sources.md |
-| B023 | proposed | Verify Docker mounts, test artifacts, package CI timeouts and release reproducibility | P1 | R004 | docs/backlog/sources.md |
-| B024 | proposed | Revalidate static analysis, dependency review, token protection, rotation and audit logging | P1 | R004 | docs/backlog/sources.md |
+| B018 | promoted | Verify account migration, launcher discovery, refresh and multi-account isolation | P1 | R004 | docs/specs/003-release-readiness/requirements.md |
+| B019 | done | Recheck test labels, QuickXORHash vectors, fixture realism and interactive auth isolation | P1 | R004 | docs/4-testing/release-readiness.md#test-selection |
+| B020 | promoted | Measure directory prefetch and first listing correctness, complete manual checks and ADR | P1 | R004 | docs/specs/003-release-readiness/requirements.md |
+| B021 | promoted | Replace sleep-based tests, simplify mocks and finish integration, UI and property coverage | P1 | R004 | docs/specs/003-release-readiness/requirements.md |
+| B022 | promoted | Validate virtual volume metadata, xattrs, status discovery, Nemo and D-Bus performance | P1 | R004 | docs/specs/003-release-readiness/requirements.md |
+| B023 | promoted | Verify Docker mounts, test artifacts, package CI timeouts and release reproducibility | P1 | R004 | docs/specs/003-release-readiness/requirements.md |
+| B024 | promoted | Revalidate static analysis, dependency review, token protection, rotation and audit logging | P1 | R004 | docs/specs/003-release-readiness/requirements.md |
 | B025 | proposed | Optimize statistics, cache hit metrics and file, age, depth and size breakdowns | P2 | R005 | docs/backlog/sources.md |
 | B026 | proposed | Limit thumbnail crawler downloads and evaluate desktop thumbnail providers | P2 | R005 | docs/backlog/sources.md |
 | B027 | proposed | Improve range reads, stream-through downloads, prefetch hints and large-file guidance | P2 | R005 | docs/backlog/sources.md |

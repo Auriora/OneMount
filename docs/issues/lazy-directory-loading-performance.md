@@ -1,5 +1,7 @@
 # Lazy Directory Loading Performance Issue
 
+Historical report. [Current measurements](../specs/003-release-readiness/verification.md) show the initial heap failure and the passing synthetic rerun after deferred inode creation. Cold desktop latency remains open under B020.
+
 > **Planning update** — B020 retains performance, manual and documentation checks after the prefetch changes. See the [backlog](../backlog/README.md), [source ledger](../backlog/sources.md) and [roadmap](../roadmap/README.md).
 
 **Date**: 2026-01-27  

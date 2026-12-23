@@ -1,5 +1,7 @@
 # Resource pressure and live editing qualification
 
+The [qualification rationale](release-readiness.md#what-the-qualification-establishes) explains why the window needs active mounted editing and independent service reads. A network-isolated run is a rehearsal.
+
 Reviewed 2026-12-23 by the implementation author. Production writing remains on hold. The [local results](../updates/2026-12-23-resource-pressure.md) cover controlled faults. B017 needs a separate live run and reviewer disposition.
 
 ## Repeat the local tests
