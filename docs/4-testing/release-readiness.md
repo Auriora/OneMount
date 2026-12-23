@@ -31,6 +31,15 @@ Use an isolated Ubuntu 24.04 container with FUSE, a private D-Bus session, Nemo,
 
 The mounted fixture verifies that the cache and mount are distinct. Editor replay and the isolated OnlyOffice desktop checks use a simulated service. None establishes remote durability. Review heap deltas explicitly even when latency and correctness assertions pass.
 
+## Controlled browsing and save checks
+
+Use the [calibration checkout](resource-pressure-qualification.md#host-calibration) and run these profiles separately with the normal build. Each measures a control and two contended passes with a pending edit outside the browsed tree. Inspect the peak and post-drain readings separately. The [case ledger](../updates/2026-12-23-browsing-and-save-checks.md) maps race selections to the observed desktop, integration and property outcomes.
+
+~~~bash
+TEST_PACKAGE=./internal/fs ONEMOUNT_PRESSURE_CASE=host-noswap ./scripts/timeout-test-wrapper.sh '^TestIT_FS_ListingPressure$' 60
+TEST_PACKAGE=./internal/fs ONEMOUNT_PRESSURE_CASE=host-swap ./scripts/timeout-test-wrapper.sh '^TestIT_FS_ListingPressure$' 60
+~~~
+
 ## Live isolation
 
 Obtain authorization for the account classes, synthetic workspace, competing client, operations and duration first. Select one permitted probe by anchored name. The wrapper includes `-f docker/compose/docker-compose.auth.yml` and requires an explicit disposable `ONEMOUNT_TEST_ACCOUNT` for live system tests. Check whether a probe skipped. Never count a skip as a pass.

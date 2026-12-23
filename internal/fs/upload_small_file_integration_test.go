@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"testing"
-	"time"
 
 	"github.com/auriora/onemount/internal/graph"
 	"github.com/auriora/onemount/internal/testutil/framework"
@@ -28,7 +27,7 @@ import (
 //	Requirements    4.2, 4.3, 4.5
 func TestIT_FS_09_02_SmallFileUpload_EndToEnd(t *testing.T) {
 	// Create a test fixture using the common setup
-	fixture := helpers.SetupFSTestFixture(t, "SmallFileUploadFixture", func(auth *graph.Auth, mountPoint string, cacheTTL int) (interface{}, error) {
+	fixture := helpers.SetupMockFSTestFixture(t, "SmallFileUploadFixture", func(auth *graph.Auth, mountPoint string, cacheTTL int) (interface{}, error) {
 		// Create the filesystem
 		fs, err := NewFilesystem(auth, mountPoint, cacheTTL)
 		if err != nil {
@@ -129,17 +128,10 @@ func TestIT_FS_09_02_SmallFileUpload_EndToEnd(t *testing.T) {
 		assert.NoError(err, "Failed to queue upload")
 		assert.NotNil(uploadSession, "Upload session should not be nil")
 
-		// Give the upload manager time to process the queued session
-		time.Sleep(100 * time.Millisecond)
-
-		// Verify session was created
-		session, exists := fs.uploads.GetSession(fileID)
-		assert.True(exists, "Upload session should exist after queueing")
-		if session != nil {
-			assert.Equal(fileID, session.ID, "Upload session ID should match file ID")
-			assert.Equal(testFileName, session.Name, "Upload session name should match file name")
-			assert.Equal(uint64(testFileSize), session.Size, "Upload session size should match file size")
-		}
+		// Queue admission returns the committed snapshot even if publication wins the race.
+		assert.Equal(fileID, uploadSession.ID, "Upload session ID")
+		assert.Equal(testFileName, uploadSession.Name, "Upload session name")
+		assert.Equal(uint64(testFileSize), uploadSession.Size, "Upload session size")
 
 		// Step 3: Monitor upload progress
 		// For small files, the upload should complete quickly
@@ -193,7 +185,7 @@ func TestIT_FS_09_02_SmallFileUpload_EndToEnd(t *testing.T) {
 //	Requirements    4.2, 4.3, 4.5
 func TestIT_FS_09_02_02_SmallFileUpload_MultipleFiles(t *testing.T) {
 	// Create a test fixture using the common setup
-	fixture := helpers.SetupFSTestFixture(t, "MultipleSmallFilesUploadFixture", func(auth *graph.Auth, mountPoint string, cacheTTL int) (interface{}, error) {
+	fixture := helpers.SetupMockFSTestFixture(t, "MultipleSmallFilesUploadFixture", func(auth *graph.Auth, mountPoint string, cacheTTL int) (interface{}, error) {
 		// Create the filesystem
 		fs, err := NewFilesystem(auth, mountPoint, cacheTTL)
 		if err != nil {
@@ -293,8 +285,6 @@ func TestIT_FS_09_02_02_SmallFileUpload_MultipleFiles(t *testing.T) {
 		}
 
 		// Step 2 & 3: Queue and wait for each file upload sequentially
-		// Note: We queue and wait sequentially because the high priority queue is unbuffered
-		// and can only hold one item at a time. This is expected behavior.
 		for i := 0; i < numFiles; i++ {
 			fileID := fileIDs[i]
 			fileInode := fs.GetID(fileID)
@@ -351,7 +341,7 @@ func TestIT_FS_09_02_02_SmallFileUpload_MultipleFiles(t *testing.T) {
 //	Requirements    4.2, 4.3
 func TestIT_FS_09_02_03_SmallFileUpload_OfflineQueuing(t *testing.T) {
 	// Create a test fixture using the common setup
-	fixture := helpers.SetupFSTestFixture(t, "SmallFileOfflineQueueingFixture", func(auth *graph.Auth, mountPoint string, cacheTTL int) (interface{}, error) {
+	fixture := helpers.SetupMockFSTestFixture(t, "SmallFileOfflineQueueingFixture", func(auth *graph.Auth, mountPoint string, cacheTTL int) (interface{}, error) {
 		// Create the filesystem
 		fs, err := NewFilesystem(auth, mountPoint, cacheTTL)
 		if err != nil {
@@ -464,33 +454,22 @@ func TestIT_FS_09_02_03_SmallFileUpload_OfflineQueuing(t *testing.T) {
 		assert.NoError(err, "Failed to marshal uploaded file item")
 		mockClient.AddMockResponse("/me/drive/items/"+fileID+"/content", uploadedFileItemJSON, 200, nil)
 
-		// Manually update the file metadata to simulate successful upload
-		// (In a real scenario, the upload manager would process queued uploads)
-		fileInode.mu.Lock()
-		fileInode.DriveItem.ETag = "uploaded-etag-offline"
-		fileInode.DriveItem.Size = uint64(testFileSize)
-		fileInode.mu.Unlock()
-
-		// Update file status to Local
-		fs.SetFileStatus(fileID, FileStatusInfo{
-			Status:    StatusLocal,
-			Timestamp: time.Now(),
-		})
-
-		// Step 6: Verify upload would complete (simulated)
+		fs.SetOfflineMode(OfflineModeDisabled)
+		fs.uploads.startSaves()
+		waitForRootPublication(t, fs, testFileName)
 		updatedInode := fs.GetID(fileID)
-		assert.NotNil(updatedInode, "File inode should exist after simulated upload")
+		assert.NotNil(updatedInode, "File inode should exist after reconnect")
 
 		updatedInode.mu.RLock()
 		updatedETag := updatedInode.DriveItem.ETag
 		updatedInode.mu.RUnlock()
 
 		assert.Equal("uploaded-etag-offline", updatedETag,
-			"ETag should be updated after simulated upload")
+			"ETag should be updated after reconnect")
 
 		// Verify file status is set to Local
 		status = fs.GetFileStatus(fileID)
 		assert.Equal(StatusLocal, status.Status,
-			"File status should be Local after simulated upload")
+			"File status should be Local after reconnect")
 	})
 }

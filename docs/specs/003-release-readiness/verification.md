@@ -11,7 +11,7 @@ last_reviewed: 2026-12-23
 
 ## Scope
 
-Working tree based on 9220509. The [runbook](../../4-testing/release-readiness.md) distinguishes local fixtures, disposable live probes and continuous qualification. All results below are local. No live account was used.
+Initial working tree based on 9220509. The [browsing and save checks](../../updates/2026-12-23-browsing-and-save-checks.md) used fdf5a77 plus the recorded changes. The [runbook](../../4-testing/release-readiness.md) distinguishes local fixtures, disposable live probes and continuous qualification. All results below are local. No live account was used.
 
 ## Quality Gates
 
@@ -21,8 +21,8 @@ The [task register](tasks.md#task-dependency-graph) separates completed evidence
 |---|---|---|---|
 | CP-001 B018 | yes | open | T001.1 verified. T001.2 pending. 28 auth and four registry checks including one exchange for ten callers, cancelled replacement, encoded input, two registered identities and current login preferred over an unregistered fallback. Live launcher and renewal remain open. |
 | CP-002 B019 | yes | passed locally | 198 selected files, 429 TestUT_, 318 TestIT_, 6 TestSystemST_, 94 TestProperty and 13 other signatures. Six helpers or hooks excluded. Three Graph checksum and five QuickXOR checks passed. Six live probes skipped without opt-in. |
-| CP-003 B020 | yes | open | T003.1 verified. T003.2, T003.3 pending. Both modes passed the normal build at all fixture sizes. Mounted attribute checks and readback passed. Six workers passed both builds. Earlier latency misses warrant controlled pressure testing. Desktop and service pressure measurements remain open. |
-| CP-004 B021 | yes | open | T004.1 verified. T004.2, T004.3 pending. Five download checks include a real first 503 and successful retry. Mounted fixture, editor replay and desktop tests passed. Wider UI, shared fixture and property review remain. |
+| CP-003 B020 | yes | open | T003.1 and T003.2 passed locally. With a pending draft, both swap settings met the 20% heap and 50 ms cached p99 limits. T003.3 requires live desktop verification. |
+| CP-004 B021 | yes | passed locally | T004.1–T004.3 passed. Directory deletion, restart of a large upload, observed completion, editor warnings, recovery exports and selected properties are mapped in the [case ledger](../../updates/2026-12-23-browsing-and-save-checks.md#integration-and-desktop-evidence). T008 retains release review. |
 | CP-005 B022 | yes | open | T005.1 verified. T005.2, T005.3 pending. 23 bus, status, xattr, virtual file and fallback checks plus 11 signal and simulated Nemo checks passed. Nemo 6.0.2 accepted a pending-edit emblem on FUSE. 70 Python tests passed, including simulated delayed discovery. Real restart, concurrent account and desktop review remain. |
 | CP-006 B023 | yes | open | T006.1 verified. T006.2, T006.3 pending. Single-file bind stayed stale until container recreation. Source archives reproduced after normalization. Two pairs of Ubuntu packages matched within each pair. The latest installed and uninstalled in an isolated container. Hosted CI and a versioning warning remain. |
 | CP-007 B024 | yes | open | T007.1 verified. T007.2 pending. Synthetic file mode, rotation and failure checks, Go vet and module verification passed. Maintainer dependency and audit decisions remain. |
@@ -111,7 +111,7 @@ Four workers sometimes missed the cached latency gate. Eight reduced race p99 be
 | Race prefetch | 1672936 → 1786640 → 1838344 | 1.394 s | 17.632 ms |
 | Race on demand | 1679080 → 1908152 → 1889408 | 1.747 s | 18.908 ms |
 
-These are fixture results on one host. The six-worker configuration still needs controlled resource pressure, representative desktop activity and service-backed review.
+These are fixture results on one host. The [subsequent mounted pressure test](../../updates/2026-12-23-browsing-and-save-checks.md#mounted-pressure) passed under both swap ceilings. Representative service-backed desktop activity remains open.
 
 The final private desktop pass used the same mount options as the CLI. OnlyOffice save and readback passed in 35.83 s, disk refusal in 20.99 s, replay in 0.76 s and the Nemo pending edit emblem in 1.16 s. All used simulated Graph.
 

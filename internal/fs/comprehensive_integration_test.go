@@ -303,9 +303,7 @@ func TestIT_COMPREHENSIVE_02_FileModificationToSync_CompleteFlow_WorksCorrectly(
 		fs.Release(nil, releaseIn)
 		t.Log("✓ Step 4c: File released")
 
-		// Wait a moment for the upload to complete
-		// The upload manager processes uploads asynchronously
-		time.Sleep(2 * time.Second)
+		waitForPublishedSave(t, fs, testFileID)
 
 		// Step 5: Verify file is uploaded to OneDrive with correct content
 		// Download the file from OneDrive to verify the content

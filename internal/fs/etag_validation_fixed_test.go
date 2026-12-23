@@ -80,8 +80,7 @@ func TestIT_FS_ETag_01_CacheValidationWithIfNoneMatch_Fixed(t *testing.T) {
 
 	t.Log("Filesystem mounted successfully")
 
-	// Wait for initial sync
-	time.Sleep(3 * time.Second)
+	waitForPrefetchIdle(t, filesystem)
 
 	// Step 1: Create a test file in OneDrive
 	testFileName := "etag_test_file_fixed.txt"
@@ -95,8 +94,7 @@ func TestIT_FS_ETag_01_CacheValidationWithIfNoneMatch_Fixed(t *testing.T) {
 		t.Fatalf("Failed to create test file: %v", err)
 	}
 
-	// Wait for upload to complete
-	time.Sleep(5 * time.Second)
+	waitForRootPublication(t, filesystem, testFileName)
 
 	// Step 2: Read the file to ensure it's cached (first read)
 	t.Log("Reading file for the first time to populate cache...")
@@ -147,8 +145,7 @@ func TestIT_FS_ETag_01_CacheValidationWithIfNoneMatch_Fixed(t *testing.T) {
 		t.Fatalf("Failed to modify test file: %v", err)
 	}
 
-	// Wait for upload
-	time.Sleep(3 * time.Second)
+	waitForRootPublication(t, filesystem, testFileName)
 
 	// Read the modified content
 	finalContent, err := os.ReadFile(testFilePath)
@@ -159,7 +156,7 @@ func TestIT_FS_ETag_01_CacheValidationWithIfNoneMatch_Fixed(t *testing.T) {
 	if bytes.Equal(finalContent, modifiedContent) {
 		t.Log("✓ Cache invalidation working - modified content retrieved")
 	} else {
-		t.Logf("⚠ Cache may not have invalidated immediately. Expected %q, got %q", modifiedContent, finalContent)
+		t.Fatal("modified file read back stale bytes")
 	}
 
 	t.Log("✓ ETag-based cache validation test completed successfully")
@@ -231,8 +228,7 @@ func TestIT_FS_ETag_02_CacheUpdateOnETagChange_Fixed(t *testing.T) {
 
 	t.Log("Filesystem mounted successfully")
 
-	// Wait for initial sync
-	time.Sleep(3 * time.Second)
+	waitForPrefetchIdle(t, filesystem)
 
 	// Step 1: Create a test file
 	testFileName := "etag_update_test_fixed.txt"
@@ -245,8 +241,7 @@ func TestIT_FS_ETag_02_CacheUpdateOnETagChange_Fixed(t *testing.T) {
 		t.Fatalf("Failed to create test file: %v", err)
 	}
 
-	// Wait for upload
-	time.Sleep(5 * time.Second)
+	waitForRootPublication(t, filesystem, testFileName)
 
 	t.Logf("Created file: %s", testFileName)
 
@@ -270,12 +265,8 @@ func TestIT_FS_ETag_02_CacheUpdateOnETagChange_Fixed(t *testing.T) {
 		t.Fatalf("Failed to modify file: %v", err)
 	}
 
-	// Wait for modification to complete
-	time.Sleep(3 * time.Second)
-
-	// Step 4: Trigger delta sync to detect the change
-	t.Log("Waiting for delta sync to detect remote change...")
-	time.Sleep(5 * time.Second)
+	// Confirm publication of the mounted edit before reading it back.
+	waitForRootPublication(t, filesystem, testFileName)
 
 	// Step 5: Read the file - should get new content
 	t.Log("Reading file to verify new content is available...")
@@ -288,7 +279,7 @@ func TestIT_FS_ETag_02_CacheUpdateOnETagChange_Fixed(t *testing.T) {
 	if bytes.Equal(modifiedContent, newContent) {
 		t.Log("✓ Cache updated with new content after ETag change")
 	} else {
-		t.Logf("⚠ Content may not be immediately updated. Expected %q, got %q", modifiedContent, newContent)
+		t.Fatal("modified file read back stale bytes")
 	}
 
 	t.Log("✓ ETag-based cache invalidation working correctly")

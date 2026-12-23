@@ -36,6 +36,10 @@ Each group separates the available evidence from the outstanding checks. D001 go
 
 ## Low-Level Design
 
+Keep the fast attribute lookup for directories unrelated to a pending edit. Use the complete listing for the affected directory and for pending moves. Measure a mounted control and two saturated transfer cycles against the same nested tree. Compare cached read latency and retained heap independently of the provisional process RSS limits.
+
+Observe directory promotion, active requests, queue removal and confirmed status. Reopen the durable journal before large-file publication. Verify warning dialogs separately from the preserved bytes. Compare offline writes, error and conflict states with journal snapshots, notification delivery, xattrs and exported revisions.
+
 Stage fresh sign-in separately from stored credentials. Validate identity before replacing the account file. Serialize form data once. Load fixtures in an isolated cache. Compare expected content outside the mount. Record measured intervals, counts, skips and failures separately. Verify packaging from identical clean inputs.
 
 ## Correctness Property Coverage

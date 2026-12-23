@@ -1,6 +1,8 @@
 package fs
 
 import (
+	"net/http"
+	"syscall"
 	"testing"
 	"time"
 
@@ -8,6 +10,7 @@ import (
 	"github.com/auriora/onemount/internal/testutil/framework"
 	"github.com/auriora/onemount/internal/testutil/helpers"
 	"github.com/hanwen/go-fuse/v2/fuse"
+	"github.com/stretchr/testify/require"
 )
 
 // TestIT_FS_DirOps_01_DirectoryCreation_BasicOperations tests basic directory creation operations.
@@ -24,7 +27,7 @@ import (
 //	Notes: This test verifies that directory creation works correctly.
 func TestIT_FS_DirOps_01_DirectoryCreation_BasicOperations(t *testing.T) {
 	// Create a test fixture using the common setup
-	fixture := helpers.SetupFSTestFixture(t, "DirectoryCreationFixture", func(auth *graph.Auth, mountPoint string, cacheTTL int) (interface{}, error) {
+	fixture := helpers.SetupMockFSTestFixture(t, "DirectoryCreationFixture", func(auth *graph.Auth, mountPoint string, cacheTTL int) (interface{}, error) {
 		// Create the filesystem
 		fs, err := NewFilesystem(auth, mountPoint, cacheTTL)
 		if err != nil {
@@ -124,7 +127,7 @@ func TestIT_FS_DirOps_01_DirectoryCreation_BasicOperations(t *testing.T) {
 //	Notes: This test verifies that directory listing works correctly.
 func TestIT_FS_DirOps_02_DirectoryListing_BasicOperations(t *testing.T) {
 	// Create a test fixture using the common setup
-	fixture := helpers.SetupFSTestFixture(t, "DirectoryListingFixture", func(auth *graph.Auth, mountPoint string, cacheTTL int) (interface{}, error) {
+	fixture := helpers.SetupMockFSTestFixture(t, "DirectoryListingFixture", func(auth *graph.Auth, mountPoint string, cacheTTL int) (interface{}, error) {
 		// Create the filesystem
 		fs, err := NewFilesystem(auth, mountPoint, cacheTTL)
 		if err != nil {
@@ -228,7 +231,7 @@ func TestIT_FS_DirOps_02_DirectoryListing_BasicOperations(t *testing.T) {
 //	Notes: This test verifies that directory deletion works correctly.
 func TestIT_FS_DirOps_03_DirectoryDeletion_BasicOperations(t *testing.T) {
 	// Create a test fixture using the common setup
-	fixture := helpers.SetupFSTestFixture(t, "DirectoryDeletionFixture", func(auth *graph.Auth, mountPoint string, cacheTTL int) (interface{}, error) {
+	fixture := helpers.SetupMockFSTestFixture(t, "DirectoryDeletionFixture", func(auth *graph.Auth, mountPoint string, cacheTTL int) (interface{}, error) {
 		// Create the filesystem
 		fs, err := NewFilesystem(auth, mountPoint, cacheTTL)
 		if err != nil {
@@ -262,6 +265,7 @@ func TestIT_FS_DirOps_03_DirectoryDeletion_BasicOperations(t *testing.T) {
 		assert.Equal(fuse.OK, status, "Directory creation should succeed")
 
 		dirNodeID := entryOut.NodeId
+		waitForDirectoryPromotion(t, fs, dirNodeID)
 
 		// Verify directory exists
 		dirInode := fs.GetNodeID(dirNodeID)
@@ -271,19 +275,8 @@ func TestIT_FS_DirOps_03_DirectoryDeletion_BasicOperations(t *testing.T) {
 		// Step 2: Delete the directory using Rmdir
 		rmdirIn := &fuse.InHeader{NodeId: 1} // Parent node ID (root)
 
-		// In the mock environment, server delete can be flaky; allow a short retry window
 		status = fs.Rmdir(nil, rmdirIn, dirName)
-		if status != fuse.OK {
-			// retry once after a brief pause
-			time.Sleep(50 * time.Millisecond)
-			status = fs.Rmdir(nil, rmdirIn, dirName)
-		}
-		if status != fuse.OK {
-			t.Logf("Directory deletion failed in mock environment (tolerated): %v", status)
-			t.Skip("Skipping directory deletion verification - mock delete may fail; covered in integration")
-		}
-
-		// Step 3: Verify directory no longer exists (only if deletion succeeded)
+		assert.Equal(fuse.OK, status, "Empty directory deletion should succeed")
 		deletedInode := fs.GetNodeID(dirNodeID)
 		assert.Nil(deletedInode, "Directory inode should no longer exist")
 
@@ -309,11 +302,9 @@ func TestIT_FS_DirOps_03_DirectoryDeletion_BasicOperations(t *testing.T) {
 //	                6. Verify directory can now be deleted
 //	Expected Result Non-empty directories cannot be deleted; empty directories can be deleted
 //	Notes: This test verifies that Rmdir enforces the empty directory requirement.
-//	       KNOWN LIMITATION: Directory deletion in mock environment requires server sync support.
-//	       See ACTION REQUIRED in docs/verification-phase4-file-write-operations.md
 func TestIT_FS_DirOps_04_DirectoryDeletion_NonEmptyDirectory(t *testing.T) {
 	// Create a test fixture using the common setup
-	fixture := helpers.SetupFSTestFixture(t, "NonEmptyDirectoryDeletionFixture", func(auth *graph.Auth, mountPoint string, cacheTTL int) (interface{}, error) {
+	fixture := helpers.SetupMockFSTestFixture(t, "NonEmptyDirectoryDeletionFixture", func(auth *graph.Auth, mountPoint string, cacheTTL int) (interface{}, error) {
 		// Create the filesystem
 		fs, err := NewFilesystem(auth, mountPoint, cacheTTL)
 		if err != nil {
@@ -347,6 +338,7 @@ func TestIT_FS_DirOps_04_DirectoryDeletion_NonEmptyDirectory(t *testing.T) {
 		assert.Equal(fuse.OK, status, "Directory creation should succeed")
 
 		dirNodeID := dirEntryOut.NodeId
+		waitForDirectoryPromotion(t, fs, dirNodeID)
 
 		// Step 2: Create files within the directory
 		file1Name := "file1.txt"
@@ -373,9 +365,7 @@ func TestIT_FS_DirOps_04_DirectoryDeletion_NonEmptyDirectory(t *testing.T) {
 		rmdirIn := &fuse.InHeader{NodeId: 1} // Parent node ID (root)
 
 		status = fs.Rmdir(nil, rmdirIn, dirName)
-		assert.NotEqual(fuse.OK, status, "Deleting non-empty directory should fail")
-		// The status should be ENOTEMPTY (syscall.ENOTEMPTY)
-		// Note: The exact error code may vary, but it should not be OK
+		assert.Equal(fuse.Status(syscall.ENOTEMPTY), status, "Non-empty directory must be protected")
 
 		// Verify directory still exists
 		dirInode := fs.GetNodeID(dirNodeID)
@@ -391,19 +381,32 @@ func TestIT_FS_DirOps_04_DirectoryDeletion_NonEmptyDirectory(t *testing.T) {
 		assert.Equal(fuse.OK, status, "File2 deletion should succeed")
 
 		// Step 5: Verify directory can now be deleted
-		// NOTE: This step currently fails in the mock environment because directory deletion
-		// requires server synchronization which is not fully supported by MockGraphClient.
-		// The Rmdir operation calls Unlink which attempts to delete on the server.
-		// This is tested successfully in integration tests with real OneDrive.
-		// See TestIT_FS_17_01_Directory_Remove_DirectoryIsDeleted for full verification.
+		remoteID := dirInode.ID()
 		status = fs.Rmdir(nil, rmdirIn, dirName)
-		if status != fuse.OK {
-			t.Logf("Directory deletion failed in mock environment (expected): %v", status)
-			t.Skip("Skipping empty directory deletion verification - requires real server (see integration test)")
-		}
-
-		// Verify directory no longer exists (only if deletion succeeded)
+		require.Equal(t, fuse.OK, status, "Directory should be removable after both unlinks")
+		// Local removal is synchronous. The separate remote worker must also finish.
+		req, err := http.NewRequest(http.MethodGet, "https://fixture.invalid/v1.0/me/drive/items/"+remoteID, nil)
+		require.NoError(t, err)
+		require.Eventually(t, func() bool {
+			resp, err := fsFixture.MockClient.RoundTrip(req)
+			if err != nil {
+				return false
+			}
+			defer resp.Body.Close()
+			return resp.StatusCode == http.StatusNotFound
+		}, 3*time.Second, 10*time.Millisecond)
 		deletedInode := fs.GetNodeID(dirNodeID)
 		assert.Nil(deletedInode, "Directory should no longer exist after deletion")
 	})
+}
+
+// Wait for the worker to replace the temporary ID before exercising remote deletion.
+func waitForDirectoryPromotion(t *testing.T, f *Filesystem, node uint64) {
+	t.Helper()
+	require.Eventually(t, func() bool {
+		f.saveMu.Lock()
+		defer f.saveMu.Unlock()
+		dir := f.GetNodeID(node)
+		return dir != nil && !isLocalID(dir.ID()) && dir.ParentID() == f.root
+	}, 3*time.Second, 10*time.Millisecond)
 }

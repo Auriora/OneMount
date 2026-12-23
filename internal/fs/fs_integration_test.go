@@ -9,6 +9,7 @@ import (
 	"github.com/auriora/onemount/internal/testutil/framework"
 	"github.com/auriora/onemount/internal/testutil/helpers"
 	"github.com/hanwen/go-fuse/v2/fuse"
+	"github.com/stretchr/testify/require"
 )
 
 func getFSTestFixture(t *testing.T, fixture interface{}) *helpers.FSTestFixture {
@@ -237,115 +238,23 @@ func TestIT_FS_13_01_Directory_ListContents_OutputMatchesExpected(t *testing.T) 
 	})
 }
 
-// TestIT_FS_14_01_Touch_CreateAndUpdate_FilesCorrectlyModified tests creating and updating files using touch command.
-//
-//	Test Case ID    IT-FS-14-01
-//	Title           Touch Create and Update
-//	Description     Tests creating and updating files using touch command
-//	Preconditions   None
-//	Steps           1. Run touch command to create a new file
-//	                2. Run touch command to update an existing file
-//	                3. Check if the files are created and updated correctly
-//	Expected Result Files are correctly created and updated
-//	Notes: This test verifies that files are correctly created and updated using the touch command.
+// Exercise touch's create and utimens operations without waiting for a clock tick.
 func TestIT_FS_14_01_Touch_CreateAndUpdate_FilesCorrectlyModified(t *testing.T) {
-	// Create a test fixture using the common setup
-	fixture := helpers.SetupFSTestFixture(t, "TouchCreateAndUpdateFixture", func(auth *graph.Auth, mountPoint string, cacheTTL int) (interface{}, error) {
-		// Create the filesystem
-		fs, err := NewFilesystem(auth, mountPoint, cacheTTL)
-		if err != nil {
-			return nil, err
-		}
-		return fs, nil
-	})
-
-	// Use the fixture to run the test
-	fixture.Use(t, func(t *testing.T, fixture interface{}) {
-		// Create assertions helper
-		assert := framework.NewAssert(t)
-
-		// Get the test data
-		fsFixture := getFSTestFixture(t, fixture)
-
-		// Get the filesystem and mock client
-		fs := fsFixture.FS.(*Filesystem)
-		mockClient := fsFixture.MockClient
-		rootID := fsFixture.RootID
-
-		// Skip test if mock client is not available (real OneDrive mode)
-		// This test requires mock setup for file creation
-		if mockClient == nil {
-			t.Skip("Skipping test: requires mock client (test needs to be run in mock mode)")
-			return
-		}
-
-		// Step 1: Run touch command to create a new file
-		// In a real test, we would execute the touch command
-		// For this stub implementation, we'll simulate creating a file
-
-		// Create a new file
-		fileID := "touch-file-id"
-		fileName := "touch-file.txt"
-		fileContent := "" // Empty content for a file created by touch
-
-		// Create the file in the mock client
-		fileItem := helpers.CreateMockFile(mockClient, rootID, fileName, fileID, fileContent)
-		assert.NotNil(fileItem, "Failed to create mock file")
-
-		// Make sure the file inode is in the filesystem
-		fileInode := fs.GetID(fileID)
-		if fileInode == nil {
-			// If the file inode is not in the cache, we need to fetch it
-			fileItem, err := mockClient.GetItem(fileID)
-			assert.NoError(err, "Failed to get file item")
-			fileInode = NewInodeDriveItem(fileItem)
-			fs.InsertID(fileID, fileInode)
-			fs.InsertChild(rootID, fileInode)
-		}
-
-		// Verify that the file exists
-		assert.NotNil(fs.GetID(fileID), "File should exist after touch")
-
-		// Get the initial modification time
-		initialModTime := fileInode.ModTime()
-
-		// Step 2: Run touch command to update an existing file
-		// In a real test, we would execute the touch command again
-		// For this stub implementation, we'll simulate updating the file's modification time
-
-		// Wait a moment to ensure the modification time will be different
-		time.Sleep(1 * time.Second)
-
-		// Update the file's modification time
-		newModTime := time.Now()
-		fileItem.ModTime = &newModTime
-
-		// Update the file in the mock client
-		mockClient.AddMockItem("/me/drive/items/"+fileID, fileItem)
-
-		// Refresh the file inode
-		fileItem, err := mockClient.GetItem(fileID)
-		assert.NoError(err, "Failed to get updated file item")
-		fileInode = NewInodeDriveItem(fileItem)
-		fs.InsertID(fileID, fileInode)
-
-		// Step 3: Check if the files are created and updated correctly
-
-		// Verify that the file exists
-		assert.NotNil(fs.GetID(fileID), "File should still exist after update")
-
-		// Verify that the modification time has changed
-		updatedModTime := fileInode.ModTime()
-		assert.NotEqual(initialModTime, updatedModTime, "Modification time should have changed")
-
-		// Note: In a real test, we would execute the touch command and verify its effects
-		// For example:
-		// cmd := exec.Command("touch", tempDir + "/" + fileName)
-		// err := cmd.Run()
-		// assert.NoError(err, "Failed to execute touch command")
-		// fileInfo, err := os.Stat(tempDir + "/" + fileName)
-		// assert.NoError(err, "Failed to get file info")
-		// assert.True(fileInfo.ModTime().After(initialModTime), "Modification time should have changed")
+	withSaveFS(t, func(f *Filesystem, _ *helpers.FSTestFixture) {
+		f.SetOfflineMode(OfflineModeReadWrite)
+		var out fuse.CreateOut
+		root := fuse.InHeader{NodeId: f.GetID(f.root).NodeID()}
+		require.Equal(t, fuse.OK, f.Create(nil, &fuse.CreateIn{InHeader: root, Mode: 0600}, "touch.txt", &out))
+		node := f.GetNodeID(out.NodeId)
+		require.NotNil(t, node)
+		var change fuse.SetAttrIn
+		change.NodeId = out.NodeId
+		change.Valid = fuse.FATTR_MTIME
+		change.Mtime = node.ModTime() + 1
+		var attrs fuse.AttrOut
+		require.Equal(t, fuse.OK, f.SetAttr(nil, &change, &attrs))
+		require.Equal(t, change.Mtime, attrs.Mtime)
+		require.Equal(t, change.Mtime, node.ModTime())
 	})
 }
 
@@ -494,9 +403,6 @@ func TestIT_FS_17_01_Directory_Remove_DirectoryIsDeleted(t *testing.T) {
 
 		// Get the test data
 		fsFixture := getFSTestFixture(t, fixture)
-		if fsFixture.MockClient != nil {
-			t.Skip("Directory removal integration test requires a real OneDrive connection")
-		}
 
 		fs := fsFixture.FS.(*Filesystem)
 
@@ -512,6 +418,7 @@ func TestIT_FS_17_01_Directory_Remove_DirectoryIsDeleted(t *testing.T) {
 		assert.Equal(fuse.OK, status, "Directory creation should succeed")
 
 		dirNodeID := dirEntryOut.NodeId
+		waitForDirectoryPromotion(t, fs, dirNodeID)
 		dirInode := fs.GetNodeID(dirNodeID)
 		assert.NotNil(dirInode, "Directory inode should exist")
 
@@ -575,9 +482,7 @@ func TestIT_FS_17_01_Directory_Remove_DirectoryIsDeleted(t *testing.T) {
 		status = fs.Unlink(nil, unlinkIn, file2Name)
 		assert.Equal(fuse.OK, status, "File2 deletion should succeed")
 
-		// Give the server a moment to process the deletions
-		time.Sleep(2 * time.Second)
-
+		assert.False(dirInode.HasChildren(), "Both unlinks must be visible locally")
 		// Step 5: Delete the now-empty directory
 		status = fs.Rmdir(nil, rmdirIn, dirName)
 		assert.Equal(fuse.OK, status, "Deleting empty directory should succeed")

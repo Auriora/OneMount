@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"math"
 	"testing"
-	"time"
 
 	"github.com/auriora/onemount/internal/graph"
 	"github.com/auriora/onemount/internal/testutil/framework"
@@ -28,7 +27,7 @@ import (
 //	Requirements    4.3
 func TestIT_FS_09_03_LargeFileUpload_EndToEnd(t *testing.T) {
 	// Create a test fixture using the common setup
-	fixture := helpers.SetupFSTestFixture(t, "LargeFileUploadFixture", func(auth *graph.Auth, mountPoint string, cacheTTL int) (interface{}, error) {
+	fixture := helpers.SetupMockFSTestFixture(t, "LargeFileUploadFixture", func(auth *graph.Auth, mountPoint string, cacheTTL int) (interface{}, error) {
 		// Create the filesystem
 		fs, err := NewFilesystem(auth, mountPoint, cacheTTL)
 		if err != nil {
@@ -134,32 +133,24 @@ func TestIT_FS_09_03_LargeFileUpload_EndToEnd(t *testing.T) {
 			ETag: "uploaded-etag-large-file",
 		}
 
-		// Mock the final chunk upload response to return the completed file item
-		// The mock client will return 202 for intermediate chunks by default
-		// We only need to configure the final response
 		uploadedFileItemJSON, err := json.Marshal(uploadedFileItem)
 		assert.NoError(err, "Failed to marshal uploaded file item")
-
-		// Add mock response for the upload session URL
-		// The mock client uses the full URL as the key
-		mockClient.AddMockResponse("https://mock-upload.example.com/session123", uploadedFileItemJSON, 200, nil)
+		mockClient.SetChunkUploadCallback(func(index int) ([]byte, int, error) {
+			if index < expectedChunks-1 {
+				return []byte(fmt.Sprintf(`{"nextExpectedRanges":["%d-"]}`, uint64(index+1)*uploadChunkSize)), 202, nil
+			}
+			return uploadedFileItemJSON, 200, nil
+		})
 
 		// Queue the upload with high priority
 		uploadSession, err := fs.uploads.QueueUploadWithPriority(fileInode, PriorityHigh)
 		assert.NoError(err, "Failed to queue upload")
 		assert.NotNil(uploadSession, "Upload session should not be nil")
 
-		// Give the upload manager time to process the queued session
-		time.Sleep(100 * time.Millisecond)
-
-		// Verify session was created
-		session, exists := fs.uploads.GetSession(fileID)
-		assert.True(exists, "Upload session should exist after queueing")
-		if session != nil {
-			assert.Equal(fileID, session.GetID(), "Upload session ID should match file ID")
-			assert.Equal(testFileName, session.GetName(), "Upload session name should match file name")
-			assert.Equal(uint64(testFileSize), session.GetSize(), "Upload session size should match file size")
-		}
+		// Queue admission returns the committed snapshot even if publication wins the race.
+		assert.Equal(fileID, uploadSession.ID, "Upload session ID")
+		assert.Equal(testFileName, uploadSession.Name, "Upload session name")
+		assert.Equal(uint64(testFileSize), uploadSession.Size, "Upload session size")
 
 		// Step 3: Monitor upload progress
 		// For large files, the upload should take some time

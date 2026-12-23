@@ -235,3 +235,101 @@ func TestIT_FS_ListingMount(t *testing.T) {
 		require.Same(t, selected, f.GetID(items[0].ID))
 	})
 }
+
+// Compare the same mounted tree before and during transfer saturation.
+// The editor's file is separate so details scans never require payloads.
+func TestIT_FS_ListingPressure(t *testing.T) {
+	if scenario := os.Getenv("ONEMOUNT_PRESSURE_CASE"); scenario != "host-swap" && scenario != "host-noswap" {
+		t.Skip("requires isolated desktop profile")
+	}
+	withSaveFS(t, func(f *Filesystem, env *helpers.FSTestFixture) {
+		mount := t.TempDir()
+		f.SetOfflineMode(OfflineModeReadWrite)
+		p := startHostProfile(t, f, env, mount)
+		draft := saveFile(t, f, "draft", "draft.txt", "initial")
+		require.Equal(t, fuse.OK, syncEdit(f, draft))
+		parent, path := f.root, mount
+		for i := 0; i < 4; i++ {
+			id := fmt.Sprintf("folder-%025d", i)
+			dir := NewInodeDriveItem(&graph.DriveItem{ID: id, Name: id, Folder: &graph.Folder{}, Parent: &graph.DriveItemParent{ID: parent}})
+			f.InsertChild(parent, dir)
+			env.MockClient.AppendMockChildren(parent, &graph.DriveItem{ID: id, Name: id, Folder: &graph.Folder{}, Parent: &graph.DriveItemParent{ID: parent}})
+			parent, path = id, filepath.Join(path, id)
+		}
+		const count = 1000
+		items := make([]*graph.DriveItem, count)
+		for i := range items {
+			id := fmt.Sprintf("record-%025d", i)
+			items[i] = &graph.DriveItem{ID: id, Name: id, File: &graph.File{}, Size: uint64(i + 1), Parent: &graph.DriveItemParent{ID: parent}}
+		}
+		env.MockClient.AddMockItems("/me/drive/items/"+parent+"/children", items)
+		heap := func() uint64 {
+			// Drop short-lived request buffers from the sync.Pool victim cache.
+			runtime.GC()
+			runtime.GC()
+			var stats runtime.MemStats
+			runtime.ReadMemStats(&stats)
+			return stats.HeapAlloc
+		}
+		server, err := fuse.NewServer(f, mount, NewMountOptions("onemount"))
+		require.NoError(t, err)
+		go server.Serve()
+		defer func() { require.NoError(t, server.Unmount()) }()
+		require.NoError(t, server.WaitMount())
+		// Include the mounted server and its request buffers in the baseline.
+		warm, err := os.ReadDir(p.details)
+		require.NoError(t, err)
+		for _, e := range warm {
+			_, err = e.Info()
+			require.NoError(t, err)
+		}
+		name := filepath.Join(mount, "draft.txt")
+		before := heap()
+		_, err = f.getChildrenID(parent, f.auth, true)
+		require.NoError(t, err)
+		f.SetOfflineMode(OfflineModeReadWrite)
+		for _, phase := range []string{"control", "contended", "repeat"} {
+			if phase != "control" {
+				p.saturate(t)
+			}
+			start := time.Now()
+			entries, err := os.ReadDir(path)
+			require.NoError(t, err)
+			require.Len(t, entries, count)
+			for i, e := range entries {
+				require.Equal(t, items[i].Name, e.Name())
+				info, err := e.Info()
+				require.NoError(t, err)
+				require.EqualValues(t, i+1, info.Size())
+				require.False(t, f.content.HasContent(items[i].ID))
+				_, live := f.metadata.Load(items[i].ID)
+				require.False(t, live, "stat retained %s", items[i].ID)
+			}
+			details := time.Since(start)
+			var times []time.Duration
+			for i := 0; i < 100; i++ {
+				start = time.Now()
+				list, err := f.GetChildrenID(parent, f.auth)
+				times = append(times, time.Since(start))
+				require.NoError(t, err)
+				require.Len(t, list, count)
+			}
+			sort.Slice(times, func(i, j int) bool { return times[i] < times[j] })
+			require.NoError(t, os.WriteFile(name, []byte(phase), 0600))
+			got, err := os.ReadFile(name)
+			require.NoError(t, err)
+			require.Equal(t, phase, string(got))
+			t.Logf("browse phase=%s details=%s cachedP99=%s rssKiB=%d", phase, details, times[98], pressureRSS()>>10)
+			if phase != "control" {
+				p.drain(t)
+			}
+			p.sample(t, phase)
+			retained := heap()
+			t.Logf("browse phase=%s heap=%d->%d", phase, before, retained)
+			require.Less(t, times[98], 50*time.Millisecond)
+			if retained*100 >= before*120 {
+				t.Errorf("%s retained heap grew by at least 20%%", phase)
+			}
+		}
+	})
+}

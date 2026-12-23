@@ -4,12 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/auriora/onemount/internal/graph"
 	"github.com/auriora/onemount/internal/testutil/helpers"
+	"github.com/hanwen/go-fuse/v2/fuse"
+	"github.com/stretchr/testify/require"
 )
 
 // OfflineDetectionScenario represents an offline detection test scenario
@@ -221,7 +224,7 @@ func generateOfflineWriteScenario(seed int) OfflineWriteScenario {
 		FileName:      fileNames[seed%len(fileNames)],
 		FileContent:   fmt.Sprintf("Offline content for file %d", seed),
 		OperationType: operations[seed%len(operations)],
-		ShouldQueue:   true, // All offline writes should be queued
+		ShouldQueue:   operations[seed%len(operations)] != "delete", // Deleting an unpublished create cancels its pending revision.
 	}
 }
 
@@ -232,116 +235,45 @@ func TestProperty26_OfflineWriteQueuing(t *testing.T) {
 		t.Skip("Skipping property test in short mode")
 	}
 
-	// Property: For any write operation while offline, the system should allow the operation and queue changes
-	iterations := 0
-	maxIterations := 30 // Reduced iterations for write operations
-
-	for iterations < maxIterations {
-		iterations++
-		scenario := generateOfflineWriteScenario(iterations)
-
-		// Create test environment
-		mountSpec := generateValidMountPoint(t)
-		cacheDir := filepath.Join(filepath.Dir(mountSpec.Path), "cache")
-
-		auth := &graph.Auth{
-			AccessToken:  "mock_access_token",
-			RefreshToken: "mock_refresh_token",
-			ExpiresAt:    time.Now().Add(1 * time.Hour).Unix(),
-		}
-
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-
-		ensureMockGraphRoot(t)
-
-		filesystem, err := NewFilesystemWithContext(ctx, auth, cacheDir, 30, 24, 0)
-		if err != nil {
-			t.Errorf("Iteration %d: Failed to create filesystem: %v", iterations, err)
-			return
-		}
-
-		defer func() {
-			filesystem.StopCacheCleanup()
-			filesystem.StopDeltaLoop()
-			filesystem.StopDownloadManager()
-			filesystem.StopUploadManager()
-			filesystem.StopMetadataRequestManager()
-		}()
-
-		mockClient := graph.NewMockGraphClient()
-
-		// Set filesystem to offline mode
-		filesystem.SetOfflineMode(OfflineModeReadWrite)
-
-		// Verify offline mode is set
-		if filesystem.GetOfflineMode() != OfflineModeReadWrite {
-			t.Errorf("Iteration %d: Failed to set offline mode", iterations)
-			return
-		}
-
-		// Perform write operation based on scenario type
-		fileID := fmt.Sprintf("test-offline-write-%d", iterations)
-		fileContent := []byte(scenario.FileContent)
-
-		switch scenario.OperationType {
-		case "create":
-			// Create a new file while offline
-			file := helpers.CreateMockFile(mockClient, "root", scenario.FileName, fileID, string(fileContent))
-			registerDriveItem(filesystem, "root", file)
-
-			// Cache the file content
-			err = filesystem.content.Insert(fileID, fileContent)
-			if err != nil {
-				t.Errorf("Iteration %d: Failed to create file while offline: %v", iterations, err)
+	for i := 1; i <= 30; i++ {
+		scenario := generateOfflineWriteScenario(i)
+		t.Run(fmt.Sprintf("%02d-%s", i, scenario.OperationType), func(t *testing.T) {
+			f := openSaveTest(t, t.TempDir())
+			f.SetOfflineMode(OfflineModeReadWrite)
+			root := fuse.InHeader{NodeId: f.GetID(f.root).NodeID()}
+			var node *Inode
+			if scenario.OperationType == "modify" {
+				node = saveFile(t, f, "document", scenario.FileName, "old")
+				require.Equal(t, fuse.OK, syncEdit(f, node))
+				writeEdit(t, f, node, scenario.FileContent)
+			} else {
+				var out fuse.CreateOut
+				require.Equal(t, fuse.OK, f.Create(nil, &fuse.CreateIn{InHeader: root, Mode: 0600}, scenario.FileName, &out))
+				node = f.GetNodeID(out.NodeId)
+				require.NotNil(t, node)
+				writeEdit(t, f, node, scenario.FileContent)
+			}
+			require.Equal(t, fuse.OK, syncEdit(f, node))
+			id := node.ID()
+			head := f.pendingSave(id)
+			require.NotNil(t, head)
+			snapshot := filepath.Join(f.saveDir(), head.Snapshot)
+			data, err := os.ReadFile(snapshot)
+			require.NoError(t, err)
+			require.Equal(t, scenario.FileContent, string(data))
+			require.Equal(t, StatusLocalModified, f.GetFileStatus(id).Status)
+			require.Equal(t, "offline", f.GetFileStatus(id).ErrorCode)
+			if !scenario.ShouldQueue {
+				require.Equal(t, fuse.OK, f.Unlink(nil, &root, scenario.FileName))
+				require.Nil(t, f.pendingSave(id))
+				require.NoFileExists(t, snapshot)
 				return
 			}
-
-			t.Logf("Iteration %d: Successfully created file '%s' while offline (should be queued)",
-				iterations, scenario.FileName)
-
-		case "modify":
-			// First create and cache a file
-			file := helpers.CreateMockFile(mockClient, "root", scenario.FileName, fileID, "original content")
-			registerDriveItem(filesystem, "root", file)
-			err = filesystem.content.Insert(fileID, []byte("original content"))
-			if err != nil {
-				t.Errorf("Iteration %d: Failed to setup file for modification: %v", iterations, err)
-				return
-			}
-
-			// Modify the file while offline
-			err = filesystem.content.Insert(fileID, fileContent)
-			if err != nil {
-				t.Errorf("Iteration %d: Failed to modify file while offline: %v", iterations, err)
-				return
-			}
-
-			t.Logf("Iteration %d: Successfully modified file '%s' while offline (should be queued)",
-				iterations, scenario.FileName)
-
-		case "delete":
-			// First create and cache a file
-			file := helpers.CreateMockFile(mockClient, "root", scenario.FileName, fileID, string(fileContent))
-			registerDriveItem(filesystem, "root", file)
-			err = filesystem.content.Insert(fileID, fileContent)
-			if err != nil {
-				t.Errorf("Iteration %d: Failed to setup file for deletion: %v", iterations, err)
-				return
-			}
-
-			// Delete the file while offline (mark for deletion)
-			// Note: Actual deletion would be queued for when online
-			t.Logf("Iteration %d: File '%s' marked for deletion while offline (should be queued)",
-				iterations, scenario.FileName)
-		}
-
-		// Verify the operation was allowed (no error) and would be queued
-		// In a real implementation, we would check the upload queue or pending changes
-		// For this property test, we verify the operation completed without error
+			f.uploads.startSaves()
+			require.Same(t, head, f.pendingSave(id))
+			require.True(t, head.Recovery.Offline)
+		})
 	}
-
-	t.Logf("Property 26 verified: Offline write queuing works correctly across %d scenarios", iterations)
 }
 
 // BatchUploadScenario represents a batch upload processing test scenario

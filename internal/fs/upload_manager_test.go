@@ -1,10 +1,14 @@
 package fs
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -14,6 +18,7 @@ import (
 	"github.com/auriora/onemount/internal/testutil/framework"
 	"github.com/auriora/onemount/internal/testutil/helpers"
 	"github.com/hanwen/go-fuse/v2/fuse"
+	"github.com/stretchr/testify/require"
 	bolt "go.etcd.io/bbolt"
 )
 
@@ -774,123 +779,49 @@ func TestIT_FS_05_03_RepeatedUploads_OfflineMode_SuccessfulUpload(t *testing.T) 
 	})
 }
 
-// TestUT_FS_06_UploadDiskSerialization_LargeFile_SuccessfulUpload verifies that large files can be uploaded correctly
-// and that the upload session is properly serialized to disk.
-//
-//	Test Case ID    IT-FS-06
-//	Title           Upload Disk Serialization (Large File)
-//	Description     Verify that large files can be uploaded correctly and that the upload session is properly serialized to disk
-//	Preconditions   1. User is authenticated with valid credentials
-//	                2. Network connection is available
-//	Steps           1. Create a large file
-//	                2. Queue the file for upload
-//	                3. Verify that the upload session is serialized to disk
-//	                4. Wait for the upload to complete
-//	                5. Verify that the upload session is removed from disk
-//	Expected Result The file is successfully uploaded and the upload session is properly serialized to and removed from disk
-//	Notes: Directly tests the serialization of upload sessions to disk for large files.
+// Reopen a queued snapshot before publication. Confirm that publication
+// removes both its durable journal entry and its staged bytes.
 func TestIT_FS_06_UploadDiskSerialization_LargeFile_SuccessfulUpload(t *testing.T) {
-	// Skip this test for now as it's not fully implemented
-	t.Skip("Test not fully implemented yet")
-
-	// Mark the test for parallel execution
-
-	// Create a test fixture using the common setup
-	fixture := helpers.SetupFSTestFixture(t, "UploadDiskSerializationFixture", func(auth *graph.Auth, mountPoint string, cacheTTL int) (interface{}, error) {
-		// Create the filesystem
-		fs, err := NewFilesystem(auth, mountPoint, cacheTTL)
-		if err != nil {
-			return nil, fmt.Errorf("failed to create filesystem: %w", err)
-		}
-		return fs, nil
+	const size = 100<<20 + 1
+	dir := t.TempDir()
+	var generation uint64
+	var snapshot string
+	t.Run("queue", func(t *testing.T) {
+		f := openSaveTest(t, dir)
+		f.SetOfflineMode(OfflineModeReadWrite)
+		n := saveFile(t, f, "document", "notes", "start")
+		fd, err := f.content.Open(n.ID())
+		require.NoError(t, err)
+		_, err = fd.WriteAt([]byte("!"), size-1)
+		require.NoError(t, err)
+		session, err := f.uploads.QueueUpload(n)
+		require.NoError(t, err)
+		require.EqualValues(t, size, session.Size)
+		generation, snapshot = session.Generation, session.ContentPath
+		require.NotZero(t, generation)
+		require.FileExists(t, snapshot)
 	})
-
-	// Set up the fixture with additional test-specific setup
-	fixture.WithSetup(func(t *testing.T) (interface{}, error) {
-		// Get the base fixture setup
-		fsFixture, err := helpers.SetupFSTest(t, "UploadDiskSerializationFixture", func(auth *graph.Auth, mountPoint string, cacheTTL int) (interface{}, error) {
-			// Create the filesystem
-			fs, err := NewFilesystem(auth, mountPoint, cacheTTL)
-			if err != nil {
-				return nil, fmt.Errorf("failed to create filesystem: %w", err)
-			}
-			return fs, nil
-		})
-		if err != nil {
-			return nil, err
+	f := openSaveTest(t, dir)
+	f.SetOfflineMode(OfflineModeReadWrite)
+	r := f.pendingSave("document")
+	require.NotNil(t, r)
+	require.Equal(t, generation, r.Generation)
+	require.Equal(t, snapshot, f.sessionFor(r).ContentPath)
+	remote := &revisionServer{tag: "base"}
+	attemptSave(t, f, recoveryTransport{server: remote})
+	require.Nil(t, f.pendingSave("document"))
+	require.Len(t, remote.data, size)
+	require.Equal(t, "start", string(remote.data[:5]))
+	require.Equal(t, byte('!'), remote.data[size-1])
+	require.Equal(t, r.Entry.ContentHash, graph.QuickXORHash(&remote.data))
+	require.NoError(t, f.db.View(func(tx *bolt.Tx) error {
+		if tx.Bucket(saveBucket).Get([]byte("document")) != nil {
+			return errors.New("published head still queued")
 		}
-
-		// Set the root ID in the filesystem
-		fs := fsFixture.FS.(*Filesystem)
-		fs.root = fsFixture.RootID
-
-		// Update the root folder
-		rootItem := &graph.DriveItem{
-			ID:   fsFixture.RootID,
-			Name: "root",
-			Folder: &graph.Folder{
-				ChildCount: 0,
-			},
-		}
-		fsFixture.MockClient.AddMockItem("/me/drive/root", rootItem)
-		fsFixture.MockClient.AddMockItems("/me/drive/items/"+fsFixture.RootID+"/children", []*graph.DriveItem{})
-
-		// Manually set up the root item
-		rootInode := NewInodeDriveItem(rootItem)
-		fs.InsertID(fsFixture.RootID, rootInode)
-
-		// Insert the root item into the database to avoid the "offline and could not fetch the filesystem root item from disk" error
-		fs.InsertNodeID(rootInode)
-
-		return fsFixture, nil
-	})
-
-	// Use the fixture to run the test
-	fixture.Use(t, func(t *testing.T, fixture interface{}) {
-		// Create assertions helper
-		assert := framework.NewAssert(t)
-
-		// Get the test data
-		unitTestFixture, ok := fixture.(*framework.UnitTestFixture)
-		if !ok {
-			t.Fatalf("Expected fixture to be of type *testutil.UnitTestFixture, but got %T", fixture)
-		}
-		fsFixture := unitTestFixture.SetupData.(*helpers.FSTestFixture)
-		mockClient := fsFixture.MockClient
-		rootID := fsFixture.RootID
-		fs := fsFixture.FS.(*Filesystem)
-
-		// Step 1: Create a large file
-		testFileName := "large_file.bin"
-		fileID := "large-file-id"
-		fileSize := uploadLargeSize + 1 // Just over the large file threshold
-
-		// Create a large file item
-		fileItem := &graph.DriveItem{
-			ID:   fileID,
-			Name: testFileName,
-			File: &graph.File{},
-			Size: fileSize,
-		}
-
-		// Insert the file into the filesystem
-		fileInode := NewInodeDriveItem(fileItem)
-		fs.InsertNodeID(fileInode)
-		fs.InsertChild(rootID, fileInode)
-
-		// Mock the upload response
-		mockClient.AddMockItem("/me/drive/items/"+fileID, fileItem)
-
-		// Mock the content upload response
-		fileItemJSON, err := json.Marshal(fileItem)
-		assert.NoError(err, "Failed to marshal file item")
-		mockClient.AddMockResponse("/me/drive/items/"+fileID+"/content", fileItemJSON, 200, nil)
-
-		// Verify the file is in the filesystem and ready for upload
-		retrievedInode := fs.GetID(fileID)
-		assert.NotNil(retrievedInode, "File inode should exist")
-		assert.Equal(testFileName, retrievedInode.Name(), "File name should match")
-	})
+		return nil
+	}))
+	_, err := os.Stat(snapshot)
+	require.ErrorIs(t, err, os.ErrNotExist)
 }
 
 // TestIT_FS_35_01_UploadDisk_Serialization_StatePreserved tests that uploads are serialized to disk for resuming later.
@@ -999,417 +930,76 @@ func TestIT_FS_36_01_Upload_RepeatedUploads_HandledCorrectly(t *testing.T) {
 	})
 }
 
-// TestUT_FS_07_UploadManager_ChunkBasedUpload_LargeFile verifies that large files are uploaded using chunk-based operations
-//
-//	Test Case ID    IT-FS-07
-//	Title           Upload Manager - Chunk-based Upload (Large File)
-//	Description     Verify that large files are uploaded correctly using chunk-based operations
-//	Preconditions   1. User is authenticated with valid credentials
-//	                2. Network connection is available
-//	Steps           1. Create a large file (>4MB to trigger chunking)
-//	                2. Queue the file for upload
-//	                3. Verify that the upload uses chunked upload session
-//	                4. Monitor chunk upload progress
-//	                5. Wait for the upload to complete
-//	Expected Result The file is successfully uploaded using chunk-based operations with proper progress tracking
-//	Notes: Tests chunk-based upload operations for large files.
+// Observe the worker session itself. QueueUpload returns a description of
+// the committed save, which the worker can reconstruct after a restart.
 func TestIT_FS_07_UploadManager_ChunkBasedUpload_LargeFile(t *testing.T) {
-	// Mark the test for parallel execution
-	t.Parallel()
-
-	// Create a test fixture using the common setup
-	fixture := helpers.SetupFSTestFixture(t, "ChunkBasedUploadFixture", func(auth *graph.Auth, mountPoint string, cacheTTL int) (interface{}, error) {
-		// Create the filesystem
-		fs, err := NewFilesystem(auth, mountPoint, cacheTTL)
-		if err != nil {
-			return nil, fmt.Errorf("failed to create filesystem: %w", err)
-		}
-		return fs, nil
-	})
-
-	// Use the fixture to run the test
-	fixture.Use(t, func(t *testing.T, fixture interface{}) {
-		// Create assertions helper
-		assert := framework.NewAssert(t)
-
-		// Get the filesystem from the fixture
-		unitTestFixture := fixture.(*framework.UnitTestFixture)
-		fsFixture := unitTestFixture.SetupData.(*helpers.FSTestFixture)
-		fs := fsFixture.FS.(*Filesystem)
-		mockClient := fsFixture.MockClient
-
-		// Create a large test file (5MB to trigger chunked upload)
-		largeFileSize := 5 * 1024 * 1024 // 5MB
-		largeFileContent := make([]byte, largeFileSize)
-		for i := range largeFileContent {
-			largeFileContent[i] = byte(i % 256)
-		}
-
-		// Calculate the QuickXorHash for the large file
-		largeFileQuickXorHash := graph.QuickXORHash(&largeFileContent)
-
-		// Create a test file item
-		testFileName := "large_test_file.bin"
-		fileID := "large-file-id"
-		rootID := fsFixture.RootID
-
-		fileItem := &graph.DriveItem{
-			ID:   fileID,
-			Name: testFileName,
-			Parent: &graph.DriveItemParent{
-				ID: rootID,
-			},
-			File: &graph.File{
-				Hashes: graph.Hashes{
-					QuickXorHash: largeFileQuickXorHash,
-				},
-			},
-			Size: uint64(largeFileSize),
-		}
-
-		// Insert the file into the filesystem
-		fileInode := NewInodeDriveItem(fileItem)
-		fs.InsertNodeID(fileInode)
-		fs.InsertChild(rootID, fileInode)
-
-		// Write the large file content to the content cache
-		fd, err := fs.content.Open(fileID)
-		assert.NoError(err, "Failed to open file for writing")
-		defer fd.Close()
-
-		n, err := fd.WriteAt(largeFileContent, 0)
-		assert.NoError(err, "Failed to write large file content")
-		assert.Equal(largeFileSize, n, "Number of bytes written doesn't match content length")
-
-		// Mark the file as having changes to trigger upload
-		fileInode.hasChanges = true
-
-		// Mock the item response first
-		mockClient.AddMockItem("/me/drive/items/"+fileID, fileItem)
-
-		// Mock the upload session creation response
-		uploadSessionResponse := map[string]interface{}{
-			"uploadUrl":          "https://mock-upload.example.com/session123",
-			"expirationDateTime": "2024-12-31T23:59:59Z",
-		}
-		uploadSessionJSON, err := json.Marshal(uploadSessionResponse)
-		assert.NoError(err, "Failed to marshal upload session response")
-		mockClient.AddMockResponse("/me/drive/items/"+fileID+"/createUploadSession", uploadSessionJSON, 200, nil)
-
-		// Mock chunk upload responses (5MB file with 4MB chunks = 2 chunks)
-		chunkSize := 4 * 1024 * 1024                                  // 4MB chunks
-		expectedChunks := (largeFileSize + chunkSize - 1) / chunkSize // Ceiling division
-
-		for i := 0; i < expectedChunks; i++ {
-			if i == expectedChunks-1 {
-				// Last chunk - return the completed file item with correct size and file metadata
-				completedFileItem := *fileItem
-				completedFileItem.Size = uint64(largeFileSize)
-				// Ensure the File field is present for validation
-				if completedFileItem.File == nil {
-					completedFileItem.File = &graph.File{
-						Hashes: graph.Hashes{
-							QuickXorHash: largeFileQuickXorHash,
-						},
-					}
-				} else {
-					completedFileItem.File.Hashes.QuickXorHash = largeFileQuickXorHash
-				}
-				fileItemJSON, err := json.Marshal(completedFileItem)
-				assert.NoError(err, "Failed to marshal file item for final chunk")
-				mockClient.AddMockResponse("https://mock-upload.example.com/session123", fileItemJSON, 200, nil)
-			} else {
-				// Intermediate chunk - return upload progress
-				progressResponse := map[string]interface{}{
-					"expirationDateTime": "2024-12-31T23:59:59Z",
-					"nextExpectedRanges": []string{fmt.Sprintf("%d-", (i+1)*chunkSize)},
-				}
-				progressJSON, err := json.Marshal(progressResponse)
-				assert.NoError(err, "Failed to marshal progress response")
-				mockClient.AddMockResponse("https://mock-upload.example.com/session123", progressJSON, 202, nil)
-			}
-		}
-
-		// Queue the upload
-		uploadSession, err := fs.uploads.QueueUploadWithPriority(fileInode, PriorityHigh)
-		assert.NoError(err, "Failed to queue upload")
-		assert.NotNil(uploadSession, "Upload session should not be nil")
-
-		// Verify that the upload session is configured for chunked upload
-		assert.True(uploadSession.Size > uint64(4*1024*1024), "File should be large enough to trigger chunked upload")
-
-		// Wait for the upload to complete
-		err = fs.uploads.WaitForUpload(fileID)
-		assert.NoError(err, "Failed to wait for upload")
-
-		// Verify upload completion
-		status, err := fs.uploads.GetUploadStatus(fileID)
-		assert.NoError(err, "Failed to get upload status")
-		assert.Equal(UploadCompletedState, status, "Upload should be completed")
-
-		// Verify that progress was tracked during upload
-		assert.True(uploadSession.BytesUploaded > 0, "Bytes uploaded should be greater than 0")
-		assert.Equal(uploadSession.Size, uploadSession.BytesUploaded, "All bytes should be uploaded")
-	})
+	verifyUploadProgress(t, int(uploadChunkSize)+7)
 }
 
-// TestUT_FS_08_UploadManager_ProgressTracking_AccurateReporting verifies that upload progress is tracked and reported accurately
-//
-//	Test Case ID    IT-FS-08
-//	Title           Upload Manager - Progress Tracking and Reporting
-//	Description     Verify that upload progress is tracked and reported accurately during file uploads
-//	Preconditions   1. User is authenticated with valid credentials
-//	                2. Network connection is available
-//	Steps           1. Create a test file
-//	                2. Queue the file for upload
-//	                3. Monitor upload progress during transfer
-//	                4. Verify progress accuracy and persistence
-//	                5. Wait for the upload to complete
-//	Expected Result Upload progress is tracked accurately and persisted correctly
-//	Notes: Tests progress tracking and reporting functionality.
-//	       This test does not run in parallel due to shared mock HTTP client state.
 func TestIT_FS_08_UploadManager_ProgressTracking_AccurateReporting(t *testing.T) {
-	// Note: t.Parallel() removed due to race conditions with mock HTTP client cleanup
-
-	// Create a test fixture using the common setup
-	fixture := helpers.SetupFSTestFixture(t, "ProgressTrackingFixture", func(auth *graph.Auth, mountPoint string, cacheTTL int) (interface{}, error) {
-		// Create the filesystem
-		fs, err := NewFilesystem(auth, mountPoint, cacheTTL)
-		if err != nil {
-			return nil, fmt.Errorf("failed to create filesystem: %w", err)
-		}
-		return fs, nil
-	})
-
-	// Use the fixture to run the test
-	fixture.Use(t, func(t *testing.T, fixture interface{}) {
-		// Create assertions helper
-		assert := framework.NewAssert(t)
-
-		// Get the filesystem from the fixture
-		unitTestFixture := fixture.(*framework.UnitTestFixture)
-		fsFixture := unitTestFixture.SetupData.(*helpers.FSTestFixture)
-		fs := fsFixture.FS.(*Filesystem)
-		mockClient := fsFixture.MockClient
-
-		// Create a test file
-		testFileSize := 1024 * 1024 // 1MB
-		testFileContent := make([]byte, testFileSize)
-		for i := range testFileContent {
-			testFileContent[i] = byte(i % 256)
-		}
-
-		// Calculate the QuickXorHash for the test file
-		testFileQuickXorHash := graph.QuickXORHash(&testFileContent)
-
-		// Create a test file item
-		testFileName := "progress_test_file.bin"
-		fileID := "progress-file-id"
-		rootID := fsFixture.RootID
-
-		fileItem := &graph.DriveItem{
-			ID:   fileID,
-			Name: testFileName,
-			Parent: &graph.DriveItemParent{
-				ID: rootID,
-			},
-			File: &graph.File{
-				Hashes: graph.Hashes{
-					QuickXorHash: testFileQuickXorHash,
-				},
-			},
-			Size: uint64(testFileSize),
-		}
-
-		// Insert the file into the filesystem
-		fileInode := NewInodeDriveItem(fileItem)
-		fs.InsertNodeID(fileInode)
-		fs.InsertChild(rootID, fileInode)
-
-		// Write the test file content to the content cache
-		fd, err := fs.content.Open(fileID)
-		assert.NoError(err, "Failed to open file for writing")
-		defer fd.Close()
-
-		n, err := fd.WriteAt(testFileContent, 0)
-		assert.NoError(err, "Failed to write test file content")
-		assert.Equal(testFileSize, n, "Number of bytes written doesn't match content length")
-
-		// Mock the item response first
-		mockClient.AddMockItem("/me/drive/items/"+fileID, fileItem)
-
-		// Mark the file as having changes to trigger upload
-		fileInode.hasChanges = true
-
-		// Mock the upload response
-		fileItemJSON, err := json.Marshal(fileItem)
-		assert.NoError(err, "Failed to marshal file item")
-		mockClient.AddMockResponse("/me/drive/items/"+fileID+"/content", fileItemJSON, 200, nil)
-
-		// Queue the upload
-		uploadSession, err := fs.uploads.QueueUploadWithPriority(fileInode, PriorityHigh)
-		assert.NoError(err, "Failed to queue upload")
-		assert.NotNil(uploadSession, "Upload session should not be nil")
-
-		// Verify initial progress state (guard session with lock to avoid races)
-		uploadSession.Lock()
-		initialBytes := uploadSession.BytesUploaded
-		initialSize := uploadSession.Size
-		uploadSession.Unlock()
-		assert.Equal(uint64(0), initialBytes, "Initial bytes uploaded should be 0")
-		assert.Equal(uint64(testFileSize), initialSize, "Upload session size should match file size")
-
-		// Wait for the upload to complete
-		err = fs.uploads.WaitForUpload(fileID)
-		assert.NoError(err, "Failed to wait for upload")
-
-		// Wait for all upload goroutines to complete to prevent race conditions
-		// with test fixture cleanup
-		for i := 0; i < 50; i++ { // Wait up to 5 seconds
-			fs.uploads.mutex.RLock()
-			inFlight := fs.uploads.inFlight
-			fs.uploads.mutex.RUnlock()
-
-			if inFlight == 0 {
-				break
-			}
-			time.Sleep(100 * time.Millisecond)
-		}
-
-		// Verify final progress state
-		uploadSession.Lock()
-		finalBytes := uploadSession.BytesUploaded
-		finalSize := uploadSession.Size
-		lastProgress := uploadSession.LastProgressTime
-		uploadSession.Unlock()
-		assert.Equal(finalSize, finalBytes, "All bytes should be uploaded")
-		assert.True(lastProgress.After(time.Time{}), "Last progress time should be set")
-
-		// Note: We don't check GetUploadStatus here because successful uploads
-		// are cleaned up from the upload manager, so the session no longer exists.
-		// The fact that WaitForUpload returned without error indicates success.
-	})
+	verifyUploadProgress(t, 4096)
 }
 
-// TestUT_FS_09_UploadManager_TransferCancellation_ProperCleanup verifies that upload cancellation works correctly
-//
-//	Test Case ID    IT-FS-09
-//	Title           Upload Manager - Transfer Cancellation and Cleanup
-//	Description     Verify that upload transfers can be cancelled and cleaned up properly
-//	Preconditions   1. User is authenticated with valid credentials
-//	                2. Network connection is available
-//	Steps           1. Create a test file
-//	                2. Queue the file for upload
-//	                3. Cancel the upload mid-transfer
-//	                4. Verify proper cleanup of resources
-//	                5. Verify session removal from database
-//	Expected Result Upload cancellation works correctly with proper cleanup
-//	Notes: Tests transfer cancellation and cleanup functionality.
-//	       This test does not run in parallel due to shared mock HTTP client state.
+func verifyUploadProgress(t *testing.T, size int) {
+	t.Helper()
+	f := openSaveTest(t, t.TempDir())
+	f.SetOfflineMode(OfflineModeReadWrite)
+	data := strings.Repeat("x", size)
+	node := saveFile(t, f, "document", "notes", data)
+	queued, err := f.uploads.QueueUpload(node)
+	require.NoError(t, err)
+	require.Zero(t, queued.BytesUploaded)
+	remote := &revisionServer{tag: "base"}
+	old := graph.GetHTTPClient().(*http.Client)
+	graph.SetHTTPClient(&http.Client{Transport: remote})
+	defer graph.SetHTTPClient(old)
+	r := f.pendingSave("document")
+	require.NotNil(t, r)
+	session := f.sessionFor(r)
+	f.activeSaves = map[string]*UploadSession{"document": session}
+	err = f.uploads.runSave(f, r, session)
+	f.completeSave(r, session, err)
+	require.NoError(t, err)
+	require.EqualValues(t, size, session.BytesUploaded)
+	require.False(t, session.LastProgressTime.IsZero())
+	require.Equal(t, (size-1)/int(uploadChunkSize), session.LastSuccessfulChunk)
+	require.Nil(t, f.pendingSave("document"))
+	require.True(t, data == string(remote.download(t)))
+}
+
 func TestIT_FS_09_UploadManager_TransferCancellation_ProperCleanup(t *testing.T) {
-	// Note: t.Parallel() removed due to race conditions with mock HTTP client cleanup
-
-	// Create a test fixture using the common setup
-	fixture := helpers.SetupFSTestFixture(t, "TransferCancellationFixture", func(auth *graph.Auth, mountPoint string, cacheTTL int) (interface{}, error) {
-		// Create the filesystem
-		fs, err := NewFilesystem(auth, mountPoint, cacheTTL)
-		if err != nil {
-			return nil, fmt.Errorf("failed to create filesystem: %w", err)
-		}
-		return fs, nil
-	})
-
-	// Use the fixture to run the test
-	fixture.Use(t, func(t *testing.T, fixture interface{}) {
-		// Create assertions helper
-		assert := framework.NewAssert(t)
-
-		// Get the filesystem from the fixture
-		unitTestFixture := fixture.(*framework.UnitTestFixture)
-		fsFixture := unitTestFixture.SetupData.(*helpers.FSTestFixture)
-		fs := fsFixture.FS.(*Filesystem)
-		mockClient := fsFixture.MockClient
-
-		// Create a test file
-		testFileSize := 2 * 1024 * 1024 // 2MB
-		testFileContent := make([]byte, testFileSize)
-		for i := range testFileContent {
-			testFileContent[i] = byte(i % 256)
-		}
-
-		// Calculate the QuickXorHash for the test file
-		testFileQuickXorHash := graph.QuickXORHash(&testFileContent)
-
-		// Create a test file item
-		testFileName := "cancellation_test_file.bin"
-		fileID := "cancellation-file-id"
-		rootID := fsFixture.RootID
-
-		fileItem := &graph.DriveItem{
-			ID:   fileID,
-			Name: testFileName,
-			Parent: &graph.DriveItemParent{
-				ID: rootID,
-			},
-			File: &graph.File{
-				Hashes: graph.Hashes{
-					QuickXorHash: testFileQuickXorHash,
-				},
-			},
-			Size: uint64(testFileSize),
-		}
-
-		// Insert the file into the filesystem
-		fileInode := NewInodeDriveItem(fileItem)
-		fs.InsertNodeID(fileInode)
-		fs.InsertChild(rootID, fileInode)
-
-		// Write the test file content to the content cache
-		fd, err := fs.content.Open(fileID)
-		assert.NoError(err, "Failed to open file for writing")
-		defer fd.Close()
-
-		n, err := fd.WriteAt(testFileContent, 0)
-		assert.NoError(err, "Failed to write test file content")
-		assert.Equal(testFileSize, n, "Number of bytes written doesn't match content length")
-
-		// Mark the file as having changes to trigger upload
-		fileInode.hasChanges = true
-
-		// Mock the item response first
-		mockClient.AddMockItem("/me/drive/items/"+fileID, fileItem)
-
-		// Mock the upload response with a delay to allow cancellation
-		fileItemJSON, err := json.Marshal(fileItem)
-		assert.NoError(err, "Failed to marshal file item")
-		mockClient.AddMockResponse("/me/drive/items/"+fileID+"/content", fileItemJSON, 200, nil)
-
-		// Queue the upload
-		uploadSession, err := fs.uploads.QueueUploadWithPriority(fileInode, PriorityHigh)
-		assert.NoError(err, "Failed to queue upload")
-		assert.NotNil(uploadSession, "Upload session should not be nil")
-
-		// Give the upload manager time to process the session
-		time.Sleep(100 * time.Millisecond)
-
-		// Verify session exists before cancellation
-		session, exists := fs.uploads.GetSession(fileID)
-		assert.True(exists, "Upload session should exist before cancellation")
-		assert.NotNil(session, "Upload session should not be nil")
-
-		// Cancel the upload
-		fs.uploads.CancelUpload(fileID)
-
-		// Give the upload manager time to process the cancellation
-		time.Sleep(100 * time.Millisecond)
-
-		// Verify session is removed after cancellation
-		_, exists = fs.uploads.GetSession(fileID)
-		assert.False(exists, "Upload session should not exist after cancellation")
-
-		// Verify upload status reflects cancellation
-		status, err := fs.uploads.GetUploadStatus(fileID)
-		assert.Error(err, "Getting status of cancelled upload should return error")
-		assert.Equal(UploadNotStartedState, status, "Cancelled upload status should be not started")
-	})
+	f := openSaveTest(t, t.TempDir())
+	f.SetOfflineMode(OfflineModeReadWrite)
+	node := saveFile(t, f, "stream0", "notes", strings.Repeat("x", int(uploadChunkSize)+1))
+	session, err := f.uploads.QueueUpload(node)
+	require.NoError(t, err)
+	old := graph.GetHTTPClient().(*http.Client)
+	held := &heldStreams{streamSink{map[string]*UploadSession{session.ID: session}}, old.Transport, make(chan struct{}), make(chan struct{}, 1)}
+	graph.SetHTTPClient(&http.Client{Transport: held})
+	defer graph.SetHTTPClient(old)
+	ctx, cancel := context.WithCancel(f.ctx)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- session.UploadWithContext(ctx, f.auth, nil) }()
+	select {
+	case <-held.arrived:
+	case err := <-done:
+		t.Fatalf("upload ended before first chunk: %v", err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("upload never started")
+	}
+	cancel()
+	select {
+	case err := <-done:
+		require.Error(t, err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("upload ignored cancellation")
+	}
+	require.Zero(t, session.BytesUploaded)
+	require.Equal(t, session.Generation, f.pendingSave(node.ID()).Generation)
+	require.FileExists(t, session.ContentPath)
+	f.pressure.pool.Lock()
+	used := f.pressure.used
+	f.pressure.pool.Unlock()
+	require.Zero(t, used)
 }

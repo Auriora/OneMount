@@ -3,7 +3,7 @@ package fs
 import (
 	"context"
 	"encoding/json"
-	"fmt"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -11,6 +11,7 @@ import (
 	"github.com/auriora/onemount/internal/graph"
 	"github.com/auriora/onemount/internal/testutil/framework"
 	"github.com/auriora/onemount/internal/testutil/helpers"
+	"github.com/stretchr/testify/require"
 	bolt "go.etcd.io/bbolt"
 )
 
@@ -18,121 +19,32 @@ import (
 // handles signals gracefully and persists upload progress
 // Note: This test does not run in parallel due to shared mock HTTP client state.
 func TestIT_FS_Signal_01_UploadManager_GracefulShutdown(t *testing.T) {
-	// Note: t.Parallel() removed due to race conditions with mock HTTP client cleanup
-
-	// Create a test fixture using the common setup
-	fixture := helpers.SetupFSTestFixture(t, "SignalHandlingFixture", func(auth *graph.Auth, mountPoint string, cacheTTL int) (interface{}, error) {
-		// Create the filesystem
-		fs, err := NewFilesystem(auth, mountPoint, cacheTTL)
-		if err != nil {
-			return nil, err
+	dir := t.TempDir()
+	var gen uint64
+	t.Run("checkpoint", func(t *testing.T) {
+		f := openSaveTest(t, dir)
+		f.SetOfflineMode(OfflineModeReadWrite)
+		n := saveFile(t, f, "document", "notes", strings.Repeat("x", int(uploadChunkSize)+1))
+		s, err := f.uploads.QueueUpload(n)
+		require.NoError(t, err)
+		gen = s.Generation
+		attemptSave(t, f, recoveryTransport{server: &revisionServer{tag: "base"}, status: 503})
+		require.Equal(t, uploadChunkSize, f.pendingSave("document").Recovery.Offset)
+		f.uploads.signalChan <- syscall.SIGTERM
+		select {
+		case <-f.uploads.shutdownContext.Done():
+		case <-time.After(3 * time.Second):
+			t.Fatal("shutdown did not complete")
 		}
-		return fs, nil
+		require.True(t, f.uploads.IsShuttingDown())
 	})
-
-	// Use the fixture to run the test
-	fixture.Use(t, func(t *testing.T, fixture interface{}) {
-		// Create assertions helper
-		assert := framework.NewAssert(t)
-
-		// Get the filesystem from the fixture
-		unitTestFixture := fixture.(*framework.UnitTestFixture)
-		fsFixture := unitTestFixture.SetupData.(*helpers.FSTestFixture)
-		fs := fsFixture.FS.(*Filesystem)
-
-		// Create a large test file (5MB to trigger chunked upload)
-		largeFileSize := 5 * 1024 * 1024
-		testData := make([]byte, largeFileSize)
-		for i := range testData {
-			testData[i] = byte(i % 256)
-		}
-
-		// Create a test file item
-		fileID := "test-large-file-signal"
-		rootID := fsFixture.RootID
-		fileItem := &graph.DriveItem{
-			ID:   fileID,
-			Name: "large_test_signal.bin",
-			Size: uint64(largeFileSize),
-			File: &graph.File{},
-			Parent: &graph.DriveItemParent{
-				ID: rootID,
-			},
-		}
-
-		// Insert the file into the filesystem
-		fileInode := NewInodeDriveItem(fileItem)
-		fs.InsertNodeID(fileInode)
-		fs.InsertChild(rootID, fileInode)
-
-		// Set the file content
-		fs.content.Insert(fileID, testData)
-
-		// Configure mock client to handle upload session creation
-		mockClient := fsFixture.MockClient
-		createSessionPath := "/me/drive/items/" + fileID + "/createUploadSession"
-		uploadURL := "https://graph.microsoft.com/upload/session/test"
-		sessionResponse := fmt.Sprintf(`{"uploadUrl":"%s","expirationDateTime":"2024-01-01T00:00:00Z"}`, uploadURL)
-		mockClient.AddMockResponse(createSessionPath, []byte(sessionResponse), 200, nil)
-
-		// Queue the upload
-		uploadSession, err := fs.uploads.QueueUploadWithPriority(fileInode, PriorityHigh)
-		assert.NoError(err, "Failed to queue upload")
-		assert.NotNil(uploadSession, "Upload session should not be nil")
-
-		// Wait for upload to start and create upload session (which marks it as resumable)
-		// We need to wait long enough for the upload to actually start, not just be queued
-		time.Sleep(1 * time.Second)
-
-		// Verify upload session is active
-		session, exists := fs.uploads.GetSession(fileID)
-		assert.True(exists, "Upload session should exist")
-		assert.NotNil(session, "Upload session should not be nil")
-
-		// Check the upload state before sending signal
-		state := session.getState()
-		t.Logf("Upload state before signal: %v", state)
-
-		// Send SIGTERM to trigger graceful shutdown
-		fs.uploads.signalChan <- syscall.SIGTERM
-
-		// Wait for signal handling to complete
-		time.Sleep(2 * time.Second)
-
-		// Verify that the upload manager is shutting down
-		assert.True(fs.uploads.IsShuttingDown(), "Upload manager should be shutting down")
-
-		// Verify that upload progress was persisted
-		// Check if the session was saved to disk
-		var persistedSession *UploadSession
-		err = fs.uploads.db.View(func(tx *bolt.Tx) error {
-			b := tx.Bucket(bucketUploads)
-			if b == nil {
-				return nil
-			}
-			data := b.Get([]byte(fileID))
-			if data != nil {
-				persistedSession = &UploadSession{}
-				return json.Unmarshal(data, persistedSession)
-			}
-			return nil
-		})
-		assert.NoError(err, "Failed to check persisted session")
-
-		// Check if the session was persisted
-		if persistedSession != nil {
-			// If the upload had started, it should be marked as resumable
-			if state == uploadStarted {
-				assert.True(persistedSession.CanResume, "Persisted session should be resumable if upload had started")
-			}
-			assert.Equal(fileID, persistedSession.ID, "Persisted session ID should match")
-			t.Logf("Session was persisted with CanResume=%v", persistedSession.CanResume)
-		} else {
-			// If the upload hadn't started yet, it might not be persisted by the signal handler
-			// This is acceptable behavior since only active uploads are persisted during shutdown
-			t.Logf("Session was not persisted by signal handler (upload may not have started yet)")
-		}
-	})
+	f := openSaveTest(t, dir)
+	r := f.pendingSave("document")
+	require.NotNil(t, r)
+	require.Equal(t, gen, r.Generation)
+	s := f.sessionFor(r)
+	require.True(t, s.CanResume)
+	require.Equal(t, uploadChunkSize, s.BytesUploaded)
 }
 
 // TestUT_FS_Signal_02_UploadSession_ContextCancellation tests that upload sessions

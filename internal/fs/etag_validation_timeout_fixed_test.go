@@ -143,23 +143,18 @@ func TestIT_FS_ETag_01_CacheValidationWithTimeoutFix(t *testing.T) {
 	case err := <-createDone:
 		if err != nil {
 			progress.Substep("❌ File creation failed")
-			t.Logf("File creation failed: %v", err)
-			// Continue with test - this might be expected in offline mode
+			t.Fatalf("File creation failed: %v", err)
 		} else {
 			progress.Substep("✓ File created successfully")
 		}
 	case <-time.After(15 * time.Second):
 		progress.Substep("⚠️ File creation timed out")
-		t.Log("File creation timed out - this may be expected with expired auth")
-		// Continue with test
+		t.Fatal("File creation timed out")
 	}
 
 	// Wait for upload with progress indication
 	progress.Substep("Waiting for upload to complete...")
-	for i := 0; i < 3; i++ {
-		progress.Heartbeat("Upload in progress...")
-		time.Sleep(1 * time.Second)
-	}
+	waitForRootPublication(t, filesystem, testFileName)
 
 	// File read with timeout
 	progress.Substep("Reading test file with timeout protection...")

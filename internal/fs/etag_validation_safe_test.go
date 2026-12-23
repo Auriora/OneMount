@@ -162,10 +162,7 @@ func TestIT_FS_ETag_01_CacheValidationSafe(t *testing.T) {
 
 	// Wait for upload with progress indication
 	progress.Substep("Waiting for upload to complete...")
-	for i := 0; i < 5; i++ {
-		progress.Heartbeat("Upload in progress...")
-		time.Sleep(1 * time.Second)
-	}
+	waitForRootPublication(t, filesystem, testFileName)
 
 	// File read with timeout
 	progress.Substep("Reading test file with timeout protection...")

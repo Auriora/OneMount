@@ -175,7 +175,13 @@ func (f *Filesystem) lookupPackedChild(parentID, name string) *Inode {
 		return nil
 	}
 	hasSave := false
-	f.saveHeads.Range(func(_, _ any) bool { hasSave = true; return false })
+	// An ordinary pending edit only overlays its own directory. A move
+	// can also hide a source or replacement, so retain the full lookup.
+	f.saveHeads.Range(func(_, value any) bool {
+		r := value.(*saveRevision)
+		hasSave = r.Move != nil || r.Entry.ParentID == parentID
+		return !hasSave
+	})
 	if hasSave {
 		return nil
 	}

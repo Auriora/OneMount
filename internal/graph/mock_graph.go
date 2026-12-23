@@ -252,7 +252,9 @@ func (m *MockGraphClient) RoundTrip(req *http.Request) (*http.Response, error) {
 				newID := fmt.Sprintf("mock-dir-%d", time.Now().UnixNano())
 
 				// Create the response with the ID assigned
+				parentID := strings.TrimSuffix(strings.TrimPrefix(resource, "/me/drive/items/"), "/children")
 				responseItem := DriveItem{
+					Parent: &DriveItemParent{ID: parentID},
 					ID:     newID,
 					Name:   requestItem.Name,
 					Folder: requestItem.Folder,
@@ -267,8 +269,12 @@ func (m *MockGraphClient) RoundTrip(req *http.Request) (*http.Response, error) {
 						Int("responseSize", len(responseBytes)).
 						Msg("Mock: Created directory with ID in RoundTrip")
 
+					path := "/me/drive/items/" + newID
+					m.AddMockItem(path, &responseItem)
+					m.AddMockItems(path+"/children", []*DriveItem{})
+					m.AppendMockChildren(parentID, &responseItem)
 					return &http.Response{
-						StatusCode: http.StatusOK,
+						StatusCode: http.StatusCreated,
 						Body:       io.NopCloser(bytes.NewReader(responseBytes)),
 						Header:     make(http.Header),
 					}, nil
@@ -290,6 +296,30 @@ func (m *MockGraphClient) RoundTrip(req *http.Request) (*http.Response, error) {
 	// Check if we have a mock response for this resource
 	m.mu.Lock()
 	mockResponse, ok := m.RequestResponses[resource]
+	// Only mutate directories created by this transport. Explicit failure
+	// fixtures and callbacks must continue to control their responses.
+	if req.Method == http.MethodDelete && ok && mockResponse.StatusCode == http.StatusOK && mockResponse.Error == nil && strings.HasPrefix(resource, "/me/drive/items/mock-dir-") {
+		var item DriveItem
+		if json.Unmarshal(mockResponse.Body, &item) == nil && item.Folder != nil && item.Parent != nil && resource == "/me/drive/items/"+item.ID {
+			key := childrenPathID(item.Parent.ID)
+			list := m.RequestResponses[key]
+			var payload driveChildren
+			if json.Unmarshal(list.Body, &payload) == nil {
+				for i, child := range payload.Children {
+					if child != nil && child.ID == item.ID {
+						payload.Children = append(payload.Children[:i], payload.Children[i+1:]...)
+						list.Body, _ = json.Marshal(payload)
+						m.RequestResponses[key] = list
+						break
+					}
+				}
+			}
+			delete(m.RequestResponses, resource)
+			delete(m.RequestResponses, resource+"/children")
+			m.mu.Unlock()
+			return &http.Response{StatusCode: http.StatusNoContent, Body: http.NoBody, Header: make(http.Header), Request: req}, nil
+		}
+	}
 
 	// If not found, try with unescaped resource path
 	if !ok {
@@ -347,65 +377,6 @@ func (m *MockGraphClient) RoundTrip(req *http.Request) (*http.Response, error) {
 	m.mu.Unlock()
 
 	if !ok {
-		// Special handling for directory creation (POST to children endpoint)
-		if req.Method == "POST" && strings.Contains(resource, "/children") {
-			// Read the request body
-			reqBody, err := io.ReadAll(req.Body)
-			if err == nil {
-				// Close the original body and replace it with a new one
-				if err := req.Body.Close(); err != nil {
-					logging.Debug().Err(err).Msg("Failed to close request body")
-				}
-				req.Body = io.NopCloser(bytes.NewReader(reqBody))
-
-				logging.Debug().
-					Str("resource", resource).
-					Str("requestBody", string(reqBody)).
-					Msg("Mock: Processing POST to children endpoint in RoundTrip")
-
-				// Parse the request body to get the directory name
-				var requestItem DriveItem
-				err := json.Unmarshal(reqBody, &requestItem)
-				if err == nil && requestItem.Folder != nil {
-					// Generate a unique ID for the new directory
-					newID := fmt.Sprintf("mock-dir-%d", time.Now().UnixNano())
-
-					// Create the response with the ID assigned
-					responseItem := DriveItem{
-						ID:     newID,
-						Name:   requestItem.Name,
-						Folder: requestItem.Folder,
-					}
-
-					responseBytes, err := json.Marshal(responseItem)
-					if err == nil {
-						logging.Debug().
-							Str("resource", resource).
-							Str("newID", newID).
-							Str("name", requestItem.Name).
-							Int("responseSize", len(responseBytes)).
-							Msg("Mock: Created directory with ID in RoundTrip")
-
-						return &http.Response{
-							StatusCode: http.StatusOK,
-							Body:       io.NopCloser(bytes.NewReader(responseBytes)),
-							Header:     make(http.Header),
-						}, nil
-					} else {
-						logging.Error().Err(err).Msg("Mock: Failed to marshal directory response in RoundTrip")
-					}
-				} else {
-					logging.Debug().
-						Str("resource", resource).
-						Str("requestBody", string(reqBody)).
-						Err(err).
-						Bool("hasFolder", requestItem.Folder != nil).
-						Str("requestName", requestItem.Name).
-						Msg("Mock: Failed to parse directory creation request in RoundTrip")
-				}
-			}
-		}
-
 		// No mock response found, return a 404
 		return &http.Response{
 			StatusCode: http.StatusNotFound,

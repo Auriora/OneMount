@@ -10,6 +10,7 @@ import (
 	"github.com/auriora/onemount/internal/graph"
 	"github.com/auriora/onemount/internal/testutil/framework"
 	"github.com/auriora/onemount/internal/testutil/helpers"
+	"github.com/stretchr/testify/require"
 )
 
 // TestIT_FS_09_06_UploadQueueManagement_PriorityHandling verifies upload queue priority handling.
@@ -29,7 +30,7 @@ import (
 //	Requirements    4.2, 4.3, 4.4
 func TestIT_FS_09_06_UploadQueueManagement_PriorityHandling(t *testing.T) {
 	// Create a test fixture using the common setup
-	fixture := helpers.SetupFSTestFixture(t, "UploadQueuePriorityFixture", func(auth *graph.Auth, mountPoint string, cacheTTL int) (interface{}, error) {
+	fixture := helpers.SetupMockFSTestFixture(t, "UploadQueuePriorityFixture", func(auth *graph.Auth, mountPoint string, cacheTTL int) (interface{}, error) {
 		// Create the filesystem
 		fs, err := NewFilesystem(auth, mountPoint, cacheTTL)
 		if err != nil {
@@ -221,8 +222,7 @@ func TestIT_FS_09_06_UploadQueueManagement_PriorityHandling(t *testing.T) {
 				fileID = lowPriorityIDs[i-numHighPriority]
 			}
 
-			err := fs.uploads.WaitForUpload(fileID)
-			assert.NoError(err, "Failed to wait for upload completion")
+			waitForPublishedSave(t, fs, fileID)
 		}
 
 		// Step 5: Verify high priority files were uploaded first
@@ -280,7 +280,7 @@ func TestIT_FS_09_06_UploadQueueManagement_PriorityHandling(t *testing.T) {
 //	Requirements    4.2, 4.3
 func TestIT_FS_09_06_UploadQueueManagement_ConcurrentUploads(t *testing.T) {
 	// Create a test fixture using the common setup
-	fixture := helpers.SetupFSTestFixture(t, "ConcurrentUploadsFixture", func(auth *graph.Auth, mountPoint string, cacheTTL int) (interface{}, error) {
+	fixture := helpers.SetupMockFSTestFixture(t, "ConcurrentUploadsFixture", func(auth *graph.Auth, mountPoint string, cacheTTL int) (interface{}, error) {
 		// Create the filesystem
 		fs, err := NewFilesystem(auth, mountPoint, cacheTTL)
 		if err != nil {
@@ -305,6 +305,8 @@ func TestIT_FS_09_06_UploadQueueManagement_ConcurrentUploads(t *testing.T) {
 		graph.SetOperationalOffline(false)
 
 		// Track concurrent uploads
+		bothActive := make(chan struct{})
+		var overlap sync.Once
 		var activeUploads int
 		var maxConcurrent int
 		var uploadMutex sync.Mutex
@@ -357,10 +359,15 @@ func TestIT_FS_09_06_UploadQueueManagement_ConcurrentUploads(t *testing.T) {
 				if activeUploads > maxConcurrent {
 					maxConcurrent = activeUploads
 				}
+				if activeUploads >= 2 {
+					overlap.Do(func() { close(bothActive) })
+				}
 				uploadMutex.Unlock()
-
-				// Simulate some upload time
-				time.Sleep(100 * time.Millisecond)
+				select {
+				case <-bothActive:
+				case <-time.After(5 * time.Second):
+					return nil, 0, fmt.Errorf("no concurrent upload")
+				}
 
 				uploadMutex.Lock()
 				activeUploads--
@@ -398,8 +405,7 @@ func TestIT_FS_09_06_UploadQueueManagement_ConcurrentUploads(t *testing.T) {
 
 		// Step 3 & 4: Wait for all uploads to complete
 		for i := 0; i < numFiles; i++ {
-			err := fs.uploads.WaitForUpload(fileIDs[i])
-			assert.NoError(err, "Failed to wait for upload completion")
+			waitForPublishedSave(t, fs, fileIDs[i])
 		}
 
 		// Verify concurrent uploads occurred
@@ -426,23 +432,12 @@ func TestIT_FS_09_06_UploadQueueManagement_ConcurrentUploads(t *testing.T) {
 	})
 }
 
-// TestIT_FS_09_06_UploadQueueManagement_CancelUpload verifies upload cancellation.
-//
-//	Test Case ID    IT-FS-09-06-03
-//	Title           Upload Queue Cancel Upload
-//	Description     Verify that uploads can be cancelled while queued or in progress
-//	Preconditions   1. User is authenticated with valid credentials
-//	                2. Network connection is available
-//	Steps           1. Create a file for upload
-//	                2. Queue the file for upload
-//	                3. Cancel the upload before it completes
-//	                4. Verify upload is cancelled
-//	                5. Verify file status reflects cancellation
-//	Expected Result Upload is cancelled and file status is updated accordingly
-//	Requirements    4.2, 4.4
+// CancelUpload removes a legacy session. A pending journal revision must
+// survive while the worker is blocked. Transfer cancellation is exercised
+// separately by TestIT_FS_09_UploadManager_TransferCancellation_ProperCleanup.
 func TestIT_FS_09_06_UploadQueueManagement_CancelUpload(t *testing.T) {
 	// Create a test fixture using the common setup
-	fixture := helpers.SetupFSTestFixture(t, "CancelUploadFixture", func(auth *graph.Auth, mountPoint string, cacheTTL int) (interface{}, error) {
+	fixture := helpers.SetupMockFSTestFixture(t, "CancelUploadFixture", func(auth *graph.Auth, mountPoint string, cacheTTL int) (interface{}, error) {
 		// Create the filesystem
 		fs, err := NewFilesystem(auth, mountPoint, cacheTTL)
 		if err != nil {
@@ -501,18 +496,16 @@ func TestIT_FS_09_06_UploadQueueManagement_CancelUpload(t *testing.T) {
 
 		mockClient.AddMockItem("/me/drive/items/"+fileID, fileItem)
 
-		// Make the upload take some time so we can cancel it
-		var uploadStarted bool
-		var uploadMutex sync.Mutex
-
+		started, release := make(chan struct{}), make(chan struct{})
+		var once sync.Once
+		defer close(release)
 		mockClient.SetResponseCallback("/me/drive/items/"+fileID+"/content", func() ([]byte, int, error) {
-			uploadMutex.Lock()
-			uploadStarted = true
-			uploadMutex.Unlock()
-
-			// Simulate a slow upload
-			time.Sleep(2 * time.Second)
-
+			once.Do(func() { close(started) })
+			select {
+			case <-release:
+			case <-time.After(5 * time.Second):
+				return nil, 0, fmt.Errorf("cancel gate timeout")
+			}
 			uploadedItem := &graph.DriveItem{
 				ID:   fileID,
 				Name: fileName,
@@ -535,38 +528,19 @@ func TestIT_FS_09_06_UploadQueueManagement_CancelUpload(t *testing.T) {
 		_, err = fs.uploads.QueueUploadWithPriority(fileInode, PriorityHigh)
 		assert.NoError(err, "Failed to queue upload")
 
-		// Give the upload time to start
-		time.Sleep(500 * time.Millisecond)
+		select {
+		case <-started:
+		case <-time.After(5 * time.Second):
+			t.Fatal("upload did not start")
+		}
 
 		// Step 3: Cancel the upload
 		fs.uploads.CancelUpload(fileID)
 
-		// Step 4: Verify upload was cancelled
-		// The session should be removed or marked as errored
-		session, exists := fs.uploads.GetSession(fileID)
-		if exists {
-			state := session.getState()
-			t.Logf("Upload session state after cancellation: %v", state)
-			// Session might still exist briefly but should be errored or not started
-			assert.True(state == uploadErrored || state == uploadNotStarted,
-				"Upload session should be errored or not started after cancellation (was %v)", state)
-		} else {
-			t.Logf("Upload session was removed after cancellation")
-		}
+		// The legacy cancellation queue must not discard an acknowledged save.
+		require.NotNil(t, fs.pendingSave(fileID))
+		require.Equal(t, content, string(fs.content.Get(fileID)))
 
-		// Step 5: Verify file status
-		// The file should still be marked as having local changes since upload was cancelled
-		fileInode.mu.RLock()
-		stillHasChanges := fileInode.hasChanges
-		fileInode.mu.RUnlock()
-
-		t.Logf("File still has changes after cancellation: %v", stillHasChanges)
-
-		uploadMutex.Lock()
-		wasStarted := uploadStarted
-		uploadMutex.Unlock()
-
-		t.Logf("Upload was started before cancellation: %v", wasStarted)
 	})
 }
 
@@ -586,7 +560,7 @@ func TestIT_FS_09_06_UploadQueueManagement_CancelUpload(t *testing.T) {
 //	Requirements    4.2, 4.3
 func TestIT_FS_09_06_UploadQueueManagement_SessionTracking(t *testing.T) {
 	// Create a test fixture using the common setup
-	fixture := helpers.SetupFSTestFixture(t, "SessionTrackingFixture", func(auth *graph.Auth, mountPoint string, cacheTTL int) (interface{}, error) {
+	fixture := helpers.SetupMockFSTestFixture(t, "SessionTrackingFixture", func(auth *graph.Auth, mountPoint string, cacheTTL int) (interface{}, error) {
 		// Create the filesystem
 		fs, err := NewFilesystem(auth, mountPoint, cacheTTL)
 		if err != nil {
@@ -611,6 +585,10 @@ func TestIT_FS_09_06_UploadQueueManagement_SessionTracking(t *testing.T) {
 		graph.SetOperationalOffline(false)
 
 		// Step 1: Create multiple files for upload
+		release := make(chan struct{})
+		var once sync.Once
+		unblock := func() { once.Do(func() { close(release) }) }
+		defer unblock()
 		numFiles := 3
 		fileIDs := make([]string, numFiles)
 
@@ -651,9 +629,13 @@ func TestIT_FS_09_06_UploadQueueManagement_SessionTracking(t *testing.T) {
 
 			mockClient.AddMockItem("/me/drive/items/"+fileID, fileItem)
 
-			// Add a small delay to uploads to allow session tracking
+			// Hold publication until every session has been inspected.
 			mockClient.SetResponseCallback("/me/drive/items/"+fileID+"/content", func() ([]byte, int, error) {
-				time.Sleep(200 * time.Millisecond)
+				select {
+				case <-release:
+				case <-time.After(5 * time.Second):
+					return nil, 0, fmt.Errorf("session gate timeout")
+				}
 
 				uploadedItem := &graph.DriveItem{
 					ID:   fileID,
@@ -685,9 +667,6 @@ func TestIT_FS_09_06_UploadQueueManagement_SessionTracking(t *testing.T) {
 			assert.NoError(err, "Failed to queue upload")
 			assert.NotNil(uploadSession, "Upload session should not be nil")
 
-			// Give the upload loop time to pick up the session
-			time.Sleep(50 * time.Millisecond)
-
 			// Step 3: Query upload session immediately after queueing
 			session, exists := fs.uploads.GetSession(fileID)
 			assert.True(exists, "Upload session should exist after queueing")
@@ -707,10 +686,10 @@ func TestIT_FS_09_06_UploadQueueManagement_SessionTracking(t *testing.T) {
 			}
 		}
 
+		unblock()
 		// Wait for all uploads to complete
 		for i := 0; i < numFiles; i++ {
-			err := fs.uploads.WaitForUpload(fileIDs[i])
-			assert.NoError(err, "Failed to wait for upload completion")
+			waitForPublishedSave(t, fs, fileIDs[i])
 		}
 
 		// Step 5: Verify sessions are cleaned up or marked as completed
@@ -740,4 +719,29 @@ func TestIT_FS_09_06_UploadQueueManagement_SessionTracking(t *testing.T) {
 			assert.Equal(expectedETag, updatedETag, "ETag should be updated for file %d", i)
 		}
 	})
+}
+
+// A completed journal entry may already be gone by the time the test checks
+// the second file in a batch. Require confirmation as well as queue removal.
+func waitForPublishedSave(t *testing.T, f *Filesystem, id string) {
+	t.Helper()
+	require.Eventually(t, func() bool {
+		f.saveMu.Lock()
+		defer f.saveMu.Unlock()
+		return f.pendingSave(id) == nil && f.GetFileStatus(id).Status == StatusLocal
+	}, 10*time.Second, 10*time.Millisecond, "missing confirmation for %s", id)
+}
+
+// Resolve a new file by name because publication can replace its local ID.
+func waitForRootPublication(t *testing.T, f *Filesystem, name string) {
+	t.Helper()
+	n, err := f.GetChild(f.root, name, f.auth)
+	require.NoError(t, err)
+	require.NotNil(t, n)
+	require.Eventually(t, func() bool {
+		f.saveMu.Lock()
+		defer f.saveMu.Unlock()
+		id := n.ID()
+		return !isLocalID(id) && f.pendingSave(id) == nil && f.GetFileStatus(id).Status == StatusLocal && !n.HasChanges()
+	}, 15*time.Second, 25*time.Millisecond, "missing published revision for %s", name)
 }

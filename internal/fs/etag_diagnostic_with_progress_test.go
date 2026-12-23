@@ -132,10 +132,7 @@ func TestIT_FS_ETag_DiagnosticWithProgress(t *testing.T) {
 	}
 
 	progress.Step("Waiting for initial sync")
-	for i := 0; i < 6; i++ {
-		progress.Heartbeat(fmt.Sprintf("Initial sync wait %d/6 seconds", i+1))
-		time.Sleep(1 * time.Second)
-	}
+	waitForPrefetchIdle(t, filesystem)
 
 	progress.Step("Testing basic file operations")
 	testFileName := "progress_test.txt"
@@ -163,10 +160,7 @@ func TestIT_FS_ETag_DiagnosticWithProgress(t *testing.T) {
 	}
 
 	progress.Step("Waiting for upload to complete")
-	for i := 0; i < 5; i++ {
-		progress.Heartbeat(fmt.Sprintf("Upload wait %d/5 seconds", i+1))
-		time.Sleep(1 * time.Second)
-	}
+	waitForRootPublication(t, filesystem, testFileName)
 
 	progress.Step("Testing file read operation")
 	progress.Substep("Reading test file...")

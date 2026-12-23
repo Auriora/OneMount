@@ -134,7 +134,7 @@ func (p *hostProfile) sample(t *testing.T, phase string) {
 	t.Logf("host phase=%s minKiB=%d maxKiB=%d swapKiB=%d cgroupKiB=%d", phase, low>>10, high>>10, cgroupNumber(t, "memory.swap.current")>>10, cgroupNumber(t, "memory.current")>>10)
 }
 
-func (p *hostProfile) begin(t *testing.T) {
+func (p *hostProfile) saturate(t *testing.T) uint64 {
 	sessions := map[string]*UploadSession{}
 	dir := t.TempDir()
 	for i := 0; i < 5; i++ {
@@ -191,6 +191,11 @@ func (p *hostProfile) begin(t *testing.T) {
 	used := b.used
 	b.pool.Unlock()
 	require.EqualValues(t, 48<<20, used)
+	return uint64(used)
+}
+
+func (p *hostProfile) begin(t *testing.T) {
+	used := p.saturate(t)
 	start := time.Now()
 	entries, err := os.ReadDir(p.details)
 	require.NoError(t, err)

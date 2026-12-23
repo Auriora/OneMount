@@ -10,6 +10,7 @@ import (
 	"github.com/auriora/onemount/internal/graph"
 	"github.com/auriora/onemount/internal/testutil/framework"
 	"github.com/auriora/onemount/internal/testutil/helpers"
+	"github.com/stretchr/testify/require"
 )
 
 // TestIT_FS_06_08_01_DownloadStatusAndProgressTracking tests download status and progress tracking (Requirement 3A)
@@ -29,7 +30,7 @@ import (
 //	Notes: Integration test for Requirement 3A - Download Status and Progress Tracking
 func TestIT_FS_06_08_01_DownloadStatusAndProgressTracking(t *testing.T) {
 	// Create a test fixture using the common setup
-	fixture := helpers.SetupFSTestFixture(t, "DownloadStatusProgressFixture", func(auth *graph.Auth, mountPoint string, cacheTTL int) (interface{}, error) {
+	fixture := helpers.SetupMockFSTestFixture(t, "DownloadStatusProgressFixture", func(auth *graph.Auth, mountPoint string, cacheTTL int) (interface{}, error) {
 		// Create the filesystem
 		fs, err := NewFilesystem(auth, mountPoint, cacheTTL)
 		if err != nil {
@@ -86,7 +87,17 @@ func TestIT_FS_06_08_01_DownloadStatusAndProgressTracking(t *testing.T) {
 			// Mock responses
 			fileItemJSON, _ := json.Marshal(fileItem)
 			mockClient.AddMockResponse("/me/drive/items/"+fileID, fileItemJSON, http.StatusOK, nil)
-			mockClient.AddMockResponse("/me/drive/items/"+fileID+"/content", testFileBytes, http.StatusOK, nil)
+			started, release := make(chan struct{}, 1), make(chan struct{}, 1)
+			defer close(release)
+			mockClient.SetResponseCallback("/me/drive/items/"+fileID+"/content", func() ([]byte, int, error) {
+				started <- struct{}{}
+				select {
+				case <-release:
+					return testFileBytes, http.StatusOK, nil
+				case <-time.After(5 * time.Second):
+					return nil, 0, fmt.Errorf("response gate timeout")
+				}
+			})
 
 			t.Logf("Step 1: Check initial status (should be Cloud/not cached)")
 			initialStatus := fs.GetFileStatus(fileID)
@@ -102,24 +113,13 @@ func TestIT_FS_06_08_01_DownloadStatusAndProgressTracking(t *testing.T) {
 			queuedStatus := fs.GetFileStatus(fileID)
 			t.Logf("Status after queuing: %s", queuedStatus.Status.String())
 
-			// Give download time to start
-			time.Sleep(50 * time.Millisecond)
-
-			// Check status during download (Requirement 3A.1)
-			downloadingStatus := fs.GetFileStatus(fileID)
-			t.Logf("Status during download: %s", downloadingStatus.Status.String())
-			// Status should indicate download in progress or already completed (if download was very fast)
-			// We accept StatusDownloading, StatusSyncing, or StatusLocal (if already completed)
-			validStatuses := []FileStatus{StatusDownloading, StatusSyncing, StatusLocal}
-			statusValid := false
-			for _, validStatus := range validStatuses {
-				if downloadingStatus.Status == validStatus {
-					statusValid = true
-					break
-				}
+			select {
+			case <-started:
+			case <-time.After(3 * time.Second):
+				t.Fatal("no content request")
 			}
-			assert.True(statusValid, "Status should be one of: Downloading, Syncing, or Local (if already completed)")
-
+			require.Contains(t, []FileStatus{StatusDownloading, StatusSyncing}, fs.GetFileStatus(fileID).Status)
+			release <- struct{}{}
 			t.Logf("Step 3: Wait for download completion")
 			err = fs.downloads.WaitForDownload(fileID)
 			assert.NoError(err, "Download should complete without error")
@@ -174,47 +174,23 @@ func TestIT_FS_06_08_01_DownloadStatusAndProgressTracking(t *testing.T) {
 			fileItemJSON, _ := json.Marshal(fileItem)
 			mockClient.AddMockResponse("/me/drive/items/"+fileID, fileItemJSON, http.StatusOK, nil)
 
-			// Add multiple failing responses (more than retry attempts)
-			for i := 0; i < 5; i++ {
-				mockClient.AddMockResponse("/me/drive/items/"+fileID+"/content", nil, http.StatusServiceUnavailable, fmt.Errorf("simulated persistent network error"))
-			}
+			mockClient.AddMockResponse("/me/drive/items/"+fileID+"/content", []byte(`{"error":{"code":"accessDenied","message":"denied"}}`), http.StatusForbidden, nil)
 
 			t.Logf("Step 1: Queue download that will fail")
 			downloadSession, err := fs.downloads.QueueDownload(fileID)
 			assert.NoError(err, "Failed to queue download")
 			assert.NotNil(downloadSession, "Download session should not be nil")
 
-			t.Logf("Step 2: Wait for download to fail after retries")
+			t.Logf("Step 2: Wait for the access denial")
 			err = fs.downloads.WaitForDownload(fileID)
-			// Download should fail after exhausting retries
-			if err != nil {
-				t.Logf("Download failed as expected: %v", err)
-			}
-
+			require.Error(t, err)
 			t.Logf("Step 3: Verify error status is marked (Requirement 3A.2)")
 			errorStatus := fs.GetFileStatus(fileID)
 			t.Logf("Status after failed download: %s", errorStatus.Status.String())
 
-			// Check if status indicates error
-			// Note: The actual status might be StatusError or the file might remain in a non-cached state
-			// depending on implementation details
-			if errorStatus.Status == StatusError {
-				t.Logf("✅ Error status correctly marked as StatusError")
-				// Verify error message is populated
-				assert.NotEqual("", errorStatus.ErrorMsg, "Error message should be populated")
-				t.Logf("Error message: %s", errorStatus.ErrorMsg)
-			} else {
-				t.Logf("⚠️  Status is %s (not StatusError) - implementation may handle errors differently", errorStatus.Status.String())
-			}
-
-			// Verify file is not cached (or may have partial cache from failed attempts)
-			// Note: Implementation may create cache entries even for failed downloads
-			isCached := fs.content.HasContent(fileID)
-			if isCached {
-				t.Logf("⚠️  File has cache entry despite failed download - this may be expected behavior for retry logic")
-			} else {
-				t.Logf("✅ File is not cached after failed download")
-			}
+			require.Equal(t, StatusError, errorStatus.Status)
+			require.NotEmpty(t, errorStatus.ErrorMsg)
+			require.False(t, fs.content.HasContent(fileID))
 
 			t.Logf("✅ Test 2 completed: Error status marking verified")
 		})
@@ -267,7 +243,7 @@ func TestIT_FS_06_08_01_DownloadStatusAndProgressTracking(t *testing.T) {
 
 			t.Logf("Step 2: Verify status persists across multiple queries")
 			status1 := fs.GetFileStatus(fileID)
-			time.Sleep(10 * time.Millisecond)
+
 			status2 := fs.GetFileStatus(fileID)
 
 			assert.Equal(status1.Status, status2.Status, "Status should persist across queries")

@@ -10,6 +10,7 @@ import (
 	"github.com/auriora/onemount/internal/graph"
 	"github.com/auriora/onemount/internal/testutil/framework"
 	"github.com/auriora/onemount/internal/testutil/helpers"
+	"github.com/stretchr/testify/require"
 )
 
 // TestIT_FS_09_05_UploadConflictDetection verifies upload conflict detection functionality.
@@ -30,7 +31,7 @@ import (
 //	Requirements    4.4, 5.4
 func TestIT_FS_09_05_UploadConflictDetection(t *testing.T) {
 	// Create a test fixture using the common setup
-	fixture := helpers.SetupFSTestFixture(t, "UploadConflictFixture", func(auth *graph.Auth, mountPoint string, cacheTTL int) (interface{}, error) {
+	fixture := helpers.SetupMockFSTestFixture(t, "UploadConflictFixture", func(auth *graph.Auth, mountPoint string, cacheTTL int) (interface{}, error) {
 		// Create the filesystem
 		fs, err := NewFilesystem(auth, mountPoint, cacheTTL)
 		if err != nil {
@@ -174,7 +175,7 @@ func TestIT_FS_09_05_UploadConflictDetection(t *testing.T) {
 				t.Logf("Conflict detected: cached ETag=%s, remote ETag=%s", initialETag, currentRemoteItem.ETag)
 
 				// Return 412 Precondition Failed to indicate conflict
-				return nil, 412, fmt.Errorf("precondition failed: ETag mismatch")
+				return []byte(`{"error":{"code":"preconditionFailed","message":"ETag mismatch"}}`), 412, nil
 			}
 
 			// If no conflict, return success with updated item
@@ -202,9 +203,7 @@ func TestIT_FS_09_05_UploadConflictDetection(t *testing.T) {
 		assert.NoError(err, "Failed to queue upload")
 		assert.NotNil(uploadSession, "Upload session should not be nil")
 
-		// Give the upload manager time to process and attempt upload
-		// The upload will fail with 412 and retry, so we need to wait for at least one attempt
-		time.Sleep(2 * time.Second)
+		require.Eventually(t, func() bool { return fs.GetFileStatus(fileID).Status == StatusConflict }, 6*time.Second, 10*time.Millisecond)
 
 		// Step 6: Verify conflict was detected
 		assert.True(uploadAttempted.Load(), "Upload should have been attempted")
@@ -218,25 +217,11 @@ func TestIT_FS_09_05_UploadConflictDetection(t *testing.T) {
 		localInode := fs.GetID(fileID)
 		assert.NotNil(localInode, "Local file should still exist")
 
-		localInode.mu.RLock()
-		localHasChanges := localInode.hasChanges
-		localInode.mu.RUnlock()
+		head := fs.pendingSave(fileID)
+		require.NotNil(t, head)
+		require.NotEmpty(t, head.Conflict)
+		require.Equal(t, uploadSession.Generation, head.Generation)
 
-		assert.True(localHasChanges, "Local file should still be marked as having changes")
-
-		// Check the upload session state - it should be in error state or still retrying
-		session, exists := fs.uploads.GetSession(fileID)
-		if exists {
-			state := session.getState()
-			t.Logf("Upload session state: %v", state)
-			// The session should either be in error state or still retrying (uploadStarted)
-			assert.True(state == uploadErrored || state == uploadStarted || state == uploadNotStarted,
-				"Upload session should be in error or retry state (was %v)", state)
-		}
-
-		// Note: Full conflict resolution (creating conflict copies) would be tested
-		// in delta sync integration tests, as that's where the conflict resolver
-		// is typically invoked to handle the detected conflict.
 	})
 }
 
@@ -259,7 +244,7 @@ func TestIT_FS_09_05_UploadConflictDetection(t *testing.T) {
 //	Requirements    4.4, 5.4, 8.1, 8.2, 8.3
 func TestIT_FS_09_05_02_UploadConflictWithDeltaSync(t *testing.T) {
 	// Create a test fixture using the common setup
-	fixture := helpers.SetupFSTestFixture(t, "ConflictResolutionFixture", func(auth *graph.Auth, mountPoint string, cacheTTL int) (interface{}, error) {
+	fixture := helpers.SetupMockFSTestFixture(t, "ConflictResolutionFixture", func(auth *graph.Auth, mountPoint string, cacheTTL int) (interface{}, error) {
 		// Create the filesystem
 		fs, err := NewFilesystem(auth, mountPoint, cacheTTL)
 		if err != nil {

@@ -44,13 +44,12 @@ func TestUT_FS_Signal_Integration_01_SignalHandling(t *testing.T) {
 
 	// Send a SIGTERM signal to the signal channel
 	t.Log("Sending SIGTERM signal to upload manager")
-	go func() {
-		time.Sleep(100 * time.Millisecond) // Give the signal handler time to start
-		manager.signalChan <- syscall.SIGTERM
-	}()
-
-	// Wait for signal handling to complete
-	time.Sleep(500 * time.Millisecond)
+	manager.signalChan <- syscall.SIGTERM
+	select {
+	case <-manager.shutdownContext.Done():
+	case <-time.After(3 * time.Second):
+		t.Fatal("shutdown signal was not processed")
+	}
 
 	// Verify that the upload manager is shutting down
 	if !manager.IsShuttingDown() {

@@ -17,8 +17,8 @@ Read [requirements](requirements.md) and [design](design.md) together. The origi
 |---|---|---|
 | B018 | T001.1 | T001.2 |
 | B019 | T002 | — |
-| B020 | T003.1 | T003.2, T003.3 |
-| B021 | T004.1 | T004.2, T004.3 |
+| B020 | T003.1, T003.2 | T003.3 |
+| B021 | T004.1, T004.2, T004.3 | — |
 | B022 | T005.1 | T005.2, T005.3 |
 | B023 | T006.1 | T006.2, T006.3 |
 | B024 | T007.1 | T007.2 |
@@ -66,13 +66,13 @@ T008 reviews all seven groups before [Spec 002 candidate freeze](../002-resource
   - Acceptance: Check every name, zero payloads and no additional warm requests in both traversal modes. Require retained heap growth below 20% and cached p99 below 50 ms. Verify mounted stat and open identity.
   - Evidence: TestIT_FS_ReleaseListing and TestIT_FS_OnDemandListing passed at 100, 1000 and 10000 files in normal and race builds. At 10000 files normal prefetch heap grew from 1670816 to 1824232 bytes with 3.043 ms p99. TestIT_FS_ListingMount preserved kernel identity and bytes. See [measurements](verification.md#final-build-comparison).
 
-- [ ] T003.2 Measure mounted browsing under controlled pressure
+- [x] T003.2 Measure mounted browsing under controlled pressure
   - Depends on: T003.1
   - Requirement: Requirement 3, AC1
   - Property: CP-003
-  - Files: `internal/fs/prefetch.go`, `internal/fs/metadata_priority.go`, `internal/fs/listing.go`, `internal/fs/dir_operations.go`, `internal/fs/metadata_operations.go`, `internal/metadata/store.go`, `internal/fs/release_listing_test.go`
+  - Files: `internal/fs/listing.go`, `internal/fs/pressure_host_test.go`, `internal/fs/release_listing_test.go`
   - Acceptance: Exercise representative IDs, deeper trees, repeated details views and edits with constrained memory and swap. Measure peak and post-drain RSS, queue drain, heap and cached latency against the agreed limits.
-  - Evidence: Pending. Report controlled and contended results separately.
+  - Evidence: TestIT_FS_ListingPressure passed both Docker swap profiles. Four-level mounted scans verified 1000 attributes and edits. Maximum retained growth was 13.2% rounded up and cached p99 was 6.96 ms. See [measurements](../../updates/2026-12-23-browsing-and-save-checks.md#mounted-pressure).
 
 - [ ] T003.3 Verify file managers against the live service
   - Depends on: T003.1
@@ -92,21 +92,21 @@ T008 reviews all seven groups before [Spec 002 candidate freeze](../002-resource
   - Acceptance: Observe retry after a transient 503 and compare mounted DOCX and XLSX saves, reopen, copy and disk refusal against independent fixtures.
   - Evidence: Five download checks, the mounted system fixture, OnlyOffice and replay passed with simulated Graph. Disk refusal preserved both earlier revisions. See [desktop evidence](verification.md#final-build-comparison).
 
-- [ ] T004.2 Finish deterministic integration and shared fixtures
+- [x] T004.2 Finish deterministic integration and shared fixtures
   - Depends on: T004.1
   - Requirement: Requirement 4, AC1
   - Property: CP-004
-  - Files: `internal/fs/download_manager_integration_test.go`, `internal/fs/download_manager.go`, `tests/system/mount_system_test.go`
+  - Files: `internal/fs/comprehensive_integration_test.go`, `internal/fs/dir_operations_test.go`, `internal/fs/download_status_test.go`, `internal/fs/etag_diagnostic_with_progress_test.go`, `internal/fs/etag_validation_fixed_test.go`, `internal/fs/etag_validation_safe_test.go`, `internal/fs/etag_validation_timeout_fixed_test.go`, `internal/fs/fs_integration_test.go`, `internal/fs/upload_conflict_integration_test.go`, `internal/fs/upload_large_file_integration_test.go`, `internal/fs/upload_manager_integration_test.go`, `internal/fs/upload_manager_test.go`, `internal/fs/upload_retry_integration_test.go`, `internal/fs/upload_signal_integration_test.go`, `internal/fs/upload_signal_test.go`, `internal/fs/upload_small_file_integration_test.go`, `internal/graph/mock_graph.go`
   - Acceptance: Replace remaining timing assumptions with observed completion, reconcile shared mocks with service responses and cover the skipped empty-directory deletion and large-file serialization cases.
-  - Evidence: Pending. Record exact selections, failures and remaining skips.
+  - Evidence: Docker race selections passed directory deletion, 100 MiB plus one byte journal restart and publication, retry, cancellation, progress, signal and shared Graph checks. See [selections and failures](../../updates/2026-12-23-browsing-and-save-checks.md#reproduction).
 
-- [ ] T004.3 Verify remaining UI and property coverage
+- [x] T004.3 Verify remaining UI and property coverage
   - Depends on: T004.1
   - Requirement: Requirement 4, AC1
   - Property: CP-004
-  - Files: `internal/fs/download_manager_integration_test.go`, `internal/fs/download_manager.go`, `tests/system/mount_system_test.go`
+  - Files: `internal/fs/offline_property_test.go`, `internal/fs/recovery_test.go`, `internal/fs/recovery_desktop_test.go`, `internal/fs/onlyoffice_test.go`, `internal/fs/flush_errors_test.go`, `internal/fs/state_property_test.go`, `scripts/onlyoffice-save-probe.sh`
   - Acceptance: Map outstanding UI and property cases to executable checks, including visible failed saves, conflict and recovery states.
-  - Evidence: Pending. Record results for each supported workflow and route missing coverage.
+  - Evidence: TestIT_FS_OnlyOfficeFullDisk passed for DOCX and XLSX with both warnings inspected. RecoveryDesktop, RecoveryConflict and 30 offline scenarios passed alongside the selected state properties. See [workflow evidence](../../updates/2026-12-23-browsing-and-save-checks.md#integration-and-desktop-evidence).
 
 ### T005 Verify desktop metadata and service fallback
 
