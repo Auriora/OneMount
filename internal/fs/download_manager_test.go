@@ -32,7 +32,7 @@ func TestUT_FS_DownloadManager_RestoreDownloadSessionsRequeues(t *testing.T) {
 			// state will be reset to queued by restoreDownloadSessions
 			State: downloadStarted,
 		}
-		data, e := json.Marshal(session)
+		data, e := json.Marshal(&session)
 		if e != nil {
 			return e
 		}

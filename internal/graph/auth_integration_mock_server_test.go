@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -328,12 +329,12 @@ func TestIT_AUTH_07_01_ConcurrentRefresh_MultipleGoroutines_HandlesCorrectly(t *
 	testutil.AuthTokensPath = filepath.Join(t.TempDir(), "auth_tokens_concurrent.json")
 
 	// Step 1: Create mock server
-	refreshCount := 0
+	var refreshCount atomic.Int32
 	mockServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/token" && r.Method == "POST" {
-			refreshCount++
+			count := refreshCount.Add(1)
 			response := map[string]interface{}{
-				"access_token":  fmt.Sprintf("refreshed-token-%d", refreshCount),
+				"access_token":  fmt.Sprintf("refreshed-token-%d", count),
 				"refresh_token": "mock-refresh-token",
 				"expires_in":    3600,
 			}
@@ -376,8 +377,9 @@ func TestIT_AUTH_07_01_ConcurrentRefresh_MultipleGoroutines_HandlesCorrectly(t *
 		}
 	}
 
-	// Step 5: Verify most refreshes succeeded (some may fail due to race conditions, but most should succeed)
-	assert.True(errors < numGoroutines/2, "Most concurrent refreshes should succeed")
+	// All waiters share one successful rotation.
+	assert.Equal(0, errors, "every renewal caller should succeed")
+	assert.Equal(int32(1), refreshCount.Load(), "expected one token exchange")
 
 	// Step 6: Verify token is valid after concurrent refreshes
 	assert.NotEqual("expired-token", auth.AccessToken, "Token should be refreshed")

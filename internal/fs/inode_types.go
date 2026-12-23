@@ -28,6 +28,7 @@ type Inode struct {
 	mu              *sync.RWMutex     // Protects access to all fields
 	graph.DriveItem                   // The underlying OneDrive item
 	nodeID          uint64            // Filesystem node ID used by the kernel
+	packedIDs       string            // immutable NUL-separated directory snapshot, mutually exclusive with children
 	children        []string          // Slice of child item IDs, nil when uninitialized
 	writeFailure    uint32            // first incomplete write, protected by Filesystem.saveMu
 	editVersion     uint64            // local edit counter, protected by Filesystem.saveMu
@@ -162,6 +163,7 @@ func (i *Inode) ReadVirtualContent(offset, size int) []byte {
 func (i *Inode) ClearChildren() {
 	i.mu.Lock()
 	defer i.mu.Unlock()
+	i.packedIDs = ""
 	i.children = nil
 	i.subdir = 0
 }

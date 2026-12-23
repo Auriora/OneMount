@@ -247,7 +247,7 @@ func (m *SocketSubscriptionManager) buildHeaders(_ context.Context) (http.Header
 	if m.auth == nil {
 		return nil, errors.New("auth cannot be nil")
 	}
-	token := strings.TrimSpace(m.auth.AccessToken)
+	token := strings.TrimSpace(m.auth.Snapshot().AccessToken)
 	if token == "" {
 		return nil, errors.New("access token missing")
 	}

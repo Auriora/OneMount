@@ -203,11 +203,10 @@ func TestIT_FS_DBus_GetFileStatus(t *testing.T) {
 			assert.Equal("Unknown", status, "GetFileStatus should return Unknown for non-existent path: %s", path)
 		}
 
-		// Test with empty path - should return Unknown or root status
+		// Empty paths are invalid and must not expose root status.
 		status, dbusErr := dbusServer.GetFileStatus("")
 		assert.Nil(dbusErr, "GetFileStatus should not return D-Bus error for empty path")
-		// Empty path maps to root, which should have a status
-		assert.NotEqual("", status, "GetFileStatus should return a status for empty path")
+		assert.Equal("Unknown", status, "empty path must have unknown status")
 
 		// Test with root path
 		status, dbusErr = dbusServer.GetFileStatus("/")
@@ -533,7 +532,7 @@ func TestIT_FS_DBus_FindInodeByPath_PathTraversal(t *testing.T) {
 			description   string
 		}{
 			{"/", filesystem.root, false, "Root path"},
-			{"", filesystem.root, false, "Empty path (maps to root)"},
+			{"", "", true, "Empty path is invalid, use / for root"},
 			{"/dir1", dir1.ID(), false, "First level directory"},
 			{"/dir1/file1.txt", file1.ID(), false, "File in first level directory"},
 			{"/dir1/subdir", subdir.ID(), false, "Second level directory"},

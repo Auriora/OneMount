@@ -145,6 +145,7 @@ func (f *Filesystem) detachName(parentID, id string) {
 		return
 	}
 	parent.mu.Lock()
+	parent.expandChildrenLocked()
 	filtered := parent.children[:0]
 	for _, child := range parent.children {
 		if child != id {

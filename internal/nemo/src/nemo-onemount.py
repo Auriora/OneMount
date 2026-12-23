@@ -9,14 +9,9 @@ from functools import partial
 import dbus
 import dbus.mainloop.glib
 
-# Compatibility for tests: gracefully degrade MenuProvider base if needed
-try:
-    MenuProviderBase = Nemo.MenuProvider
-except Exception:
-    class MenuProviderBase(object):
-        pass
-
-class OneMountExtension(GObject.GObject, Nemo.InfoProvider, MenuProviderBase):
+# Nemo loads provider classes found at module scope. Do not expose a bare
+# interface alias here, since the loader will try to instantiate it.
+class OneMountExtension(GObject.GObject, Nemo.InfoProvider, Nemo.MenuProvider):
     def __init__(self):
         # Initialize D-Bus main loop (best-effort)
         try:
@@ -30,6 +25,8 @@ class OneMountExtension(GObject.GObject, Nemo.InfoProvider, MenuProviderBase):
         except Exception:
             self.bus = None
         self.dbus_proxy = None
+        self._signals_connected = False
+        self._retry_after = 0
         try:
             self.connect_to_dbus()
         except Exception:
@@ -80,7 +77,7 @@ class OneMountExtension(GObject.GObject, Nemo.InfoProvider, MenuProviderBase):
 
     def setup_dbus_signals(self):
         """Set up D-Bus signal handlers for file status changes"""
-        if self.dbus_proxy is None or not getattr(self, 'bus', None):
+        if self._signals_connected or self.dbus_proxy is None or not getattr(self, 'bus', None):
             return
 
         try:
@@ -89,7 +86,7 @@ class OneMountExtension(GObject.GObject, Nemo.InfoProvider, MenuProviderBase):
                 dbus_interface='org.onemount.FileStatus',
                 signal_name='FileStatusChanged'
             )
-            print("Set up D-Bus signal handler for file status changes")
+            self._signals_connected = True
         except Exception:
             # Silently handle the case when the D-Bus signal handler cannot be set up
             # This is expected when onemount is not running or D-Bus service is not registered
@@ -97,15 +94,26 @@ class OneMountExtension(GObject.GObject, Nemo.InfoProvider, MenuProviderBase):
 
     def _on_file_status_changed(self, path, status):
         """Handle file status change signals from D-Bus"""
-        print(f"File status changed: {path} -> {status}")
+        # Signals carry paths relative to the sending filesystem. The shared
+        # service-name file cannot identify a sender across multiple mounts.
+        if len(self.onemount_mounts) > 1:
+            return
+        if self.onemount_mounts:
+            path = os.path.join(self.onemount_mounts[0], path.lstrip("/"))
         self.file_status_cache[path] = status
 
         # Request Nemo to refresh the file's emblems
         try:
             location = Gio.File.new_for_path(path)
-            Nemo.FileInfo.invalidate_extension_info(location)
+            self._invalidate(location)
         except Exception as e:
             print(f"Error refreshing file emblems: {e}")
+
+    @staticmethod
+    def _invalidate(location):
+        info = Nemo.FileInfo.lookup(location)
+        if info is not None:
+            info.invalidate_extension_info()
 
     def _get_onemount_mounts(self):
         """Get list of OneMount mount points"""
@@ -114,9 +122,10 @@ class OneMountExtension(GObject.GObject, Nemo.InfoProvider, MenuProviderBase):
             # Check if there are any mounted onemount filesystems
             with open('/proc/mounts', 'r') as f:
                 for line in f:
-                    if 'fuse.onemount' in line:
-                        mount_point = line.split()[1]
-                        mounts.append(mount_point)
+                    fields = line.split()
+                    if len(fields) >= 3 and fields[2] == 'fuse.onemount':
+                        mounts.append(fields[1].replace(r'\040', ' ').replace(r'\011', '\t')
+                                      .replace(r'\012', '\n').replace(r'\134', '\\'))
         except Exception as e:
             print(f"Error getting OneMount mounts: {e}")
         return mounts
@@ -206,7 +215,7 @@ class OneMountExtension(GObject.GObject, Nemo.InfoProvider, MenuProviderBase):
             try:
                 self.file_status_cache.pop(p, None)
                 location = Gio.File.new_for_path(p)
-                Nemo.FileInfo.invalidate_extension_info(location)
+                self._invalidate(location)
             except Exception as e:
                 print(f"Error refreshing emblem for {p}: {e}")
 
@@ -215,7 +224,7 @@ class OneMountExtension(GObject.GObject, Nemo.InfoProvider, MenuProviderBase):
         try:
             self.file_status_cache.pop(folder_path, None)
             location = Gio.File.new_for_path(folder_path)
-            Nemo.FileInfo.invalidate_extension_info(location)
+            self._invalidate(location)
         except Exception as e:
             print(f"Error refreshing folder {folder_path}: {e}")
 
@@ -234,9 +243,17 @@ class OneMountExtension(GObject.GObject, Nemo.InfoProvider, MenuProviderBase):
         for mount in self.onemount_mounts:
             mount_normalized = mount.rstrip('/')
             if path == mount_normalized or path.startswith(mount_normalized + '/'):
-                # Query OneMount status for this file
+                # Nemo's synchronous callback passes only the FileInfo object.
+                if info is None:
+                    info = file
+                # A previous observation may predate a service restart. Always
+                # recheck when Nemo explicitly asks to update a visible row.
+                self.file_status_cache.pop(path, None)
+                if self.dbus_proxy is None and time.monotonic() >= self._retry_after:
+                    self._retry_after = time.monotonic() + 1
+                    self.connect_to_dbus()
+                    self.setup_dbus_signals()
                 status = self._get_file_status(path)
-                # Cache the status observed during an info update to speed up subsequent queries
                 self.file_status_cache[path] = status
 
                 if info is not None:
@@ -276,13 +293,18 @@ class OneMountExtension(GObject.GObject, Nemo.InfoProvider, MenuProviderBase):
             return self.file_status_cache[path]
 
         # Try to get status via D-Bus
-        if self.dbus_proxy is not None:
+        # A global service proxy is ambiguous with several mounted accounts.
+        # The xattr is always resolved by the filesystem owning the local path.
+        if self.dbus_proxy is not None and len(self.onemount_mounts) <= 1:
             try:
                 get_status = self.dbus_proxy.get_dbus_method(
                     'GetFileStatus',
                     'org.onemount.FileStatus'
                 )
-                status = get_status(path)
+                remote_path = path
+                if self._is_in_onemount(path):
+                    remote_path = path[len(self.onemount_mounts[0].rstrip('/')):] or '/'
+                status = get_status(remote_path)
                 self.file_status_cache[path] = status
                 return status
             except Exception:

@@ -3,6 +3,12 @@
 
 set -e
 
+case "${1:-}" in
+    "") SOURCE_ONLY=0 ;;
+    --source-only) SOURCE_ONLY=1 ;;
+    *) echo "Usage: $0 [--source-only]" >&2; exit 2 ;;
+esac
+
 # Colors
 RED='\033[0;31m'
 GREEN='\033[0;32m'
@@ -38,9 +44,10 @@ rm -rf build/temp/*
 
 # Build the Docker image if needed
 print_info "Ensuring Docker image is available..."
-if ! docker image inspect onemount-deb-builder:latest >/dev/null 2>&1; then
+BUILDER_IMAGE=${ONEMOUNT_DEB_BUILDER:-onemount-deb-builder:latest}
+if ! docker image inspect "$BUILDER_IMAGE" >/dev/null 2>&1; then
     print_info "Building Docker image..."
-    docker build -t onemount-deb-builder:latest -f docker/images/deb-builder/Dockerfile .
+    docker build -t "$BUILDER_IMAGE" -f docker/images/deb-builder/Dockerfile .
 fi
 
 # Run the build in Docker
@@ -49,12 +56,13 @@ docker run --rm \
     -v "$(pwd):/build:rw" \
     -w /build \
     -u "$(id -u):$(id -g)" \
+    -e SOURCE_ONLY="$SOURCE_ONLY" \
     -e HOME=/tmp \
     -e GOPATH=/tmp/go \
     -e GOCACHE=/tmp/go-cache \
     -e GOMODCACHE=/tmp/go/pkg/mod \
     --entrypoint /bin/bash \
-    onemount-deb-builder:latest \
+    "$BUILDER_IMAGE" \
     -c '
 set -e
 
@@ -75,39 +83,48 @@ mv build/temp/onemount-${VERSION}/packaging/ubuntu build/temp/onemount-${VERSION
 
 # Create vendor directory
 echo "[INFO] Creating Go vendor directory..."
-go mod vendor
-cp -R vendor/ build/temp/onemount-${VERSION}/
+go mod vendor -o "build/temp/onemount-${VERSION}/vendor"
 
 # Create source tarball
 echo "[INFO] Creating source tarball..."
-cd build/temp && tar -czf onemount_${VERSION}.orig.tar.gz onemount-${VERSION}
-cd /build
+export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
+# Normalize checkout permissions and timestamps for both upstream and Debian archives.
+tree="build/temp/onemount-${VERSION}"
+chmod -R u=rwX,go=rX "$tree"
+find "$tree" -exec touch -h -d "@$SOURCE_DATE_EPOCH" {} +
+tar --sort=name --mtime="@$SOURCE_DATE_EPOCH" --owner=0 --group=0 --numeric-owner \
+    -czf "build/temp/onemount_${VERSION}.orig.tar.gz" -C build/temp "onemount-${VERSION}"
+build_package() {
+    python3 -c "import subprocess,sys; subprocess.run(sys.argv[2:],cwd=sys.argv[1],check=True)" \
+        "build/temp/onemount-${VERSION}" dpkg-buildpackage "$@" -d -us -uc
+}
 
 # Build source package
 echo "[INFO] Building source package..."
-cd build/temp/onemount-${VERSION}
-dpkg-buildpackage -S -sa -d -us -uc
-cd /build
+build_package -S -sa
 
 # Move source package files
 mv build/temp/onemount_${VERSION}*.dsc build/packages/deb/ 2>/dev/null || true
 mv build/temp/onemount_${VERSION}*_source.* build/packages/deb/ 2>/dev/null || true
 
+if [[ "$SOURCE_ONLY" == 1 ]]; then
+    mv build/temp/onemount_${VERSION}*.tar.* build/packages/deb/
+    exit 0
+fi
+
 # Build binary package
 echo "[INFO] Building binary package..."
-cd build/temp/onemount-${VERSION}
-dpkg-buildpackage -b -d -us -uc
-cd /build
+build_package -b
 
 # Move binary package files
 mv build/temp/onemount_${VERSION}*.deb build/packages/deb/ 2>/dev/null || true
 mv build/temp/onemount*_${VERSION}*.deb build/packages/deb/ 2>/dev/null || true
 mv build/temp/onemount_${VERSION}*_amd64.* build/packages/deb/ 2>/dev/null || true
-mv build/temp/onemount_${VERSION}.orig.tar.gz build/packages/deb/ 2>/dev/null || true
+mv build/temp/onemount_${VERSION}*.tar.* build/packages/deb/ 2>/dev/null || true
 
 # Clean up
 echo "[INFO] Cleaning up build artifacts..."
-rm -rf build/temp/* vendor/
+rm -rf build/temp/*
 
 echo "[SUCCESS] Build completed!"
 ls -lh build/packages/deb/
@@ -115,4 +132,5 @@ ls -lh build/packages/deb/
 
 print_success "Debian package built successfully!"
 print_info "Package location: build/packages/deb/"
-ls -lh build/packages/deb/*.deb
+ls -lh build/packages/deb/*.dsc
+if [[ "$SOURCE_ONLY" == 0 ]]; then ls -lh build/packages/deb/*.deb; fi

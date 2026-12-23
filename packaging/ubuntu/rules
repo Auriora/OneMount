@@ -18,17 +18,17 @@ override_dh_auto_build:
 	# Create build directory for binaries
 	mkdir -p build
 	# GOCACHE will be for a nonexistent user in pbuilder otherwise
-	GOCACHE=/tmp/go-cache go build -v -mod=vendor \
+	GOCACHE=/tmp/go-cache go build -trimpath -buildvcs=false -mod=vendor \
 		-tags="$(BUILD_TAGS)" \
 		-ldflags="-X github.com/auriora/onemount/cmd/common.commit=$(shell cat .commit)" \
 		-o build/onemount \
 		./cmd/onemount
-	GOCACHE=/tmp/go-cache go build -v -mod=vendor \
+	GOCACHE=/tmp/go-cache go build -trimpath -buildvcs=false -mod=vendor \
 		-tags="$(BUILD_TAGS)" \
 		-ldflags="-X github.com/auriora/onemount/cmd/common.commit=$(shell cat .commit)" \
 		-o build/onemount-launcher \
 		./cmd/onemount-launcher
-	test -f docs/man/onemount.1 && gzip -c docs/man/onemount.1 > docs/man/onemount.1.gz
+	test -f docs/man/onemount.1 && gzip -n -c docs/man/onemount.1 > docs/man/onemount.1.gz
 
 
 override_dh_auto_install:

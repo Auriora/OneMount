@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	mountconfig "github.com/auriora/onemount/internal/config"
 	"github.com/auriora/onemount/internal/logging"
 )
 
@@ -115,6 +116,11 @@ func FindAuthTokens(cacheDir, instance, accountEmail string) (string, error) {
 		accountPath := GetAuthTokensPathByAccount(cacheDir, accountEmail)
 		if accountPath != "" {
 			if _, err := os.Stat(accountPath); err == nil {
+				if accountEmail != "" {
+					if _, ok := matchingToken(accountPath, strings.TrimSpace(accountEmail)); !ok {
+						return "", fmt.Errorf("stored login does not match mount account")
+					}
+				}
 				logging.Debug().
 					Str("path", accountPath).
 					Str("location", "account-based").
@@ -128,6 +134,11 @@ func FindAuthTokens(cacheDir, instance, accountEmail string) (string, error) {
 	if instance != "" {
 		instancePath := GetAuthTokensPath(cacheDir, instance)
 		if _, err := os.Stat(instancePath); err == nil {
+			if accountEmail != "" {
+				if _, ok := matchingToken(instancePath, strings.TrimSpace(accountEmail)); !ok {
+					return "", fmt.Errorf("stored login does not match mount account")
+				}
+			}
 			logging.Info().
 				Str("path", instancePath).
 				Str("location", "instance-based").
@@ -159,6 +170,11 @@ func FindAuthTokens(cacheDir, instance, accountEmail string) (string, error) {
 	// 3. Try legacy location (oldest, for backward compatibility)
 	legacyPath := GetAuthTokensPathFromCacheDir(cacheDir)
 	if _, err := os.Stat(legacyPath); err == nil {
+		if accountEmail != "" {
+			if _, ok := matchingToken(legacyPath, strings.TrimSpace(accountEmail)); !ok {
+				return "", fmt.Errorf("stored login does not match mount account")
+			}
+		}
 		logging.Info().
 			Str("path", legacyPath).
 			Str("location", "legacy").
@@ -265,7 +281,7 @@ func migrateTokens(oldPath, newPath string) error {
 	}
 
 	// Write tokens to new location with secure permissions
-	if err := os.WriteFile(newPath, data, 0600); err != nil {
+	if err := mountconfig.WritePrivateFile(newPath, data); err != nil {
 		return fmt.Errorf("failed to write tokens to new location: %w", err)
 	}
 

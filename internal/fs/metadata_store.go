@@ -37,7 +37,7 @@ func (f *Filesystem) metadataEntryFromInode(id string, inode *Inode, snapshot ti
 		ItemType:      metadata.ItemKindFile,
 		State:         metadata.ItemStateGhost,
 		OverlayPolicy: metadata.OverlayPolicyRemoteWins,
-		Children:      cloneStringSlice(inode.children),
+		Children:      cloneStringSlice(inode.childIDsLocked()),
 		SubdirCount:   inode.subdir,
 		Mode:          inode.mode,
 		Xattrs:        cloneXattrs(inode.xattrs),
@@ -54,6 +54,13 @@ func (f *Filesystem) metadataEntryFromInode(id string, inode *Inode, snapshot ti
 	}
 	if !isLocalID(id) {
 		entry.RemoteID = id
+	}
+	if file := inode.DriveItem.File; file != nil {
+		entry.ContentHash = file.Hashes.QuickXorHash
+		entry.SHA1Hash = file.Hashes.SHA1Hash
+	}
+	if parent := inode.DriveItem.Parent; parent != nil {
+		entry.ParentPath, entry.DriveID, entry.DriveType = parent.Path, parent.DriveID, parent.DriveType
 	}
 	if inode.DriveItem.ETag != "" {
 		entry.ETag = inode.DriveItem.ETag
@@ -149,7 +156,7 @@ func (f *Filesystem) inodeFromMetadataEntry(entry *metadata.Entry) *Inode {
 
 	if entry.ParentID != "" {
 		inode.DriveItem.Parent = &graph.DriveItemParent{
-			ID: entry.ParentID,
+			ID: entry.ParentID, Path: entry.ParentPath, DriveID: entry.DriveID, DriveType: entry.DriveType,
 		}
 	}
 	if entry.LastModified != nil {
@@ -179,11 +186,11 @@ func (f *Filesystem) inodeFromMetadataEntry(entry *metadata.Entry) *Inode {
 
 	// Rehydrate file hash metadata so checksum verification can use the
 	// stored QuickXorHash rather than forcing a remote download.
-	if entry.ContentHash != "" {
+	if entry.ContentHash != "" || entry.SHA1Hash != "" {
 		if inode.DriveItem.File == nil {
 			inode.DriveItem.File = &graph.File{}
 		}
-		inode.DriveItem.File.Hashes = graph.Hashes{QuickXorHash: entry.ContentHash}
+		inode.DriveItem.File.Hashes = graph.Hashes{QuickXorHash: entry.ContentHash, SHA1Hash: entry.SHA1Hash}
 	}
 
 	return inode
@@ -670,6 +677,11 @@ func (f *Filesystem) ensureInodeFromMetadataStore(id string) *Inode {
 	if f.metadataStore == nil || id == "" {
 		return nil
 	}
+	f.listingMu.Lock()
+	defer f.listingMu.Unlock()
+	if v, loaded := f.metadata.Load(id); loaded {
+		return v.(*Inode)
+	}
 	entry, err := f.metadataStore.Get(context.Background(), id)
 	if err != nil {
 		return nil
@@ -681,6 +693,8 @@ func (f *Filesystem) ensureInodeFromMetadataStore(id string) *Inode {
 	if inode == nil {
 		return nil
 	}
-	f.InsertID(id, inode)
+	// Reading a stored child must not rewrite its parent or its revision.
+	f.InsertNodeID(inode)
+	f.metadata.Store(id, inode)
 	return inode
 }

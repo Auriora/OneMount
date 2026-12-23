@@ -34,7 +34,7 @@ trap 'exit 130' INT TERM
 
 package=${TEST_PACKAGE:-./internal/fs}
 case "$package" in
-    ./internal/fs|./internal/graph) ;;
+    ./internal/fs|./internal/graph|./internal/quickxorhash|./tests/system) ;;
     *) echo "Unsupported test package: $package" >&2; exit 2 ;;
 esac
 compose=(-f docker/compose/docker-compose.test.yml)
@@ -42,6 +42,14 @@ if [[ -f docker/compose/docker-compose.auth.yml ]]; then
     compose+=(-f docker/compose/docker-compose.auth.yml)
 fi
 
+system_env=()
+if [[ $package == ./tests/system && ( ${ONEMOUNT_INTERACTIVE_AUTH:-} == 1 || ${ONEMOUNT_LIVE_AUTH:-} == 1 || ${ONEMOUNT_LIVE_MOUNT:-} == 1 ) ]]; then
+    if [[ ! -f docker/compose/docker-compose.auth.yml || -z ${ONEMOUNT_TEST_ACCOUNT:-} ]]; then
+        echo "Live system tests require the auth override and a dedicated ONEMOUNT_TEST_ACCOUNT" >&2
+        exit 2
+    fi
+    system_env=(-e ONEMOUNT_TEST_ACCOUNT -e ONEMOUNT_INTERACTIVE_AUTH -e ONEMOUNT_LIVE_AUTH -e ONEMOUNT_LIVE_MOUNT -e ONEMOUNT_ALLOW_ROTATION)
+fi
 remove=(--rm)
 if [[ -n ${ONEMOUNT_PRESSURE_CASE:-} ]]; then
     case "$ONEMOUNT_PRESSURE_CASE" in
@@ -52,7 +60,7 @@ if [[ -n ${ONEMOUNT_PRESSURE_CASE:-} ]]; then
     compose+=(-f docker/compose/docker-compose.pressure.yml)
     remove=()
 fi
-docker compose "${compose[@]}" run "${remove[@]}" --name "$container" test-runner \
+docker compose "${compose[@]}" run "${remove[@]}" "${system_env[@]}" --name "$container" test-runner \
     bash -c 'exec go test -count=1 -v -run "$1" "$2" -timeout "$3"' \
     wrapper "$TEST_PATTERN" "$package" "$((TIMEOUT_SECONDS - 10))s" 2>&1 | tee "$LOG_FILE" &
 

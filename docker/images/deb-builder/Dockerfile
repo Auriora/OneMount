@@ -5,6 +5,7 @@
 ARG ONEMOUNT_VERSION=0.1.0rc1
 ARG BASE_IMAGE=onemount-builder:${ONEMOUNT_VERSION}
 FROM ${BASE_IMAGE}
+ARG ONEMOUNT_VERSION
 
 # Install Debian packaging specific dependencies
 RUN apt-get update && apt-get install -y --no-install-recommends \

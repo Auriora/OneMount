@@ -85,7 +85,7 @@ func runOffice(t *testing.T, full bool) {
 					defer fs.ClearTestHooks()
 				}
 				mount := t.TempDir()
-				server, err := fuse.NewServer(fs, mount, &fuse.MountOptions{Name: "onemount-editor", Debug: false})
+				server, err := fuse.NewServer(fs, mount, NewMountOptions("onemount-editor"))
 				require.NoError(t, err)
 				go server.Serve()
 				defer func() { require.NoError(t, server.Unmount()) }()
@@ -150,7 +150,7 @@ func TestIT_FS_OfficeReplay(t *testing.T) {
 			withSaveFS(t, func(fs *Filesystem, env *helpers.FSTestFixture) {
 				fs.SetOfflineMode(OfflineModeReadWrite)
 				mount := t.TempDir()
-				server, err := fuse.NewServer(fs, mount, &fuse.MountOptions{Name: "onemount-replay"})
+				server, err := fuse.NewServer(fs, mount, NewMountOptions("onemount-replay"))
 				require.NoError(t, err)
 				go server.Serve()
 				defer func() { require.NoError(t, server.Unmount()) }()

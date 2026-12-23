@@ -30,6 +30,19 @@ func TestUT_Metadata_BoltStoreSaveAndGet(t *testing.T) {
 		t.Fatalf("new store: %v", err)
 	}
 
+	candidate := &Entry{ID: "batch", Name: "batch", State: ItemStateGhost}
+	if err := store.SaveBatch(context.Background(), []*Entry{candidate, nil}); err == nil {
+		t.Fatal("accepted invalid batch")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := store.SaveBatch(ctx, []*Entry{candidate}); err != context.Canceled {
+		t.Fatalf("cancelled batch: %v", err)
+	}
+	if _, err := store.Get(context.Background(), candidate.ID); err != ErrNotFound {
+		t.Fatalf("failed batch exposed an entry: %v", err)
+	}
+
 	entry := &Entry{
 		ID:    "item-1",
 		Name:  "file.txt",

@@ -516,16 +516,14 @@ func TestIT_FS_Cache_GetChildrenIDReturnsQuicklyWhenUncached(t *testing.T) {
 			rootID := fsFixture.RootID
 			mockClient := fsFixture.MockClient
 
+			waitForPrefetchIdle(t, fs)
 			// Create a test file in the mock
 			testFile := helpers.CreateMockFile(mockClient, rootID, "test-file.txt", "test-file-id", "test content")
 			mockClient.AddMockItems("/me/drive/items/"+rootID+"/children", []*graph.DriveItem{testFile})
 
 			root := fs.GetID(rootID)
 			require.NotNil(t, root)
-			root.mu.Lock()
-			root.children = nil
-			root.subdir = 0
-			root.mu.Unlock()
+			root.ClearChildren()
 
 			if fs.metadataStore != nil {
 				_, _ = fs.metadataStore.Update(context.Background(), rootID, func(entry *metadata.Entry) error {
@@ -699,19 +697,22 @@ func TestIT_FS_Cache_StaleCacheRefreshWithTimeout(t *testing.T) {
 			require.NoError(t, err)
 			require.Len(t, children1, 2, "Should have 2 files initially")
 
-			// Make the cache stale by updating the metadata entry's UpdatedAt timestamp
-			// to be older than the TTL (5 minutes)
-			if fs.metadataStore != nil {
-				_, err := fs.metadataStore.Update(context.Background(), rootID, func(entry *metadata.Entry) error {
-					if entry == nil {
-						return metadata.ErrNotFound
-					}
-					// Set UpdatedAt to 10 minutes ago (older than 5-minute TTL)
-					entry.UpdatedAt = time.Now().Add(-10 * time.Minute)
-					return nil
-				})
-				require.NoError(t, err, "Should be able to update metadata timestamp")
-			}
+			// A normal Update always stamps the current time. Seed an aged
+			// persisted entry directly after startup prefetch has drained.
+			waitForPrefetchIdle(t, fs)
+			require.NoError(t, fs.db.Update(func(tx *bolt.Tx) error {
+				b := tx.Bucket(bucketMetadataV2)
+				var entry metadata.Entry
+				if err := json.Unmarshal(b.Get([]byte(rootID)), &entry); err != nil {
+					return err
+				}
+				entry.UpdatedAt = time.Now().Add(-10 * time.Minute)
+				raw, err := json.Marshal(entry)
+				if err != nil {
+					return err
+				}
+				return b.Put([]byte(rootID), raw)
+			}))
 
 			// Verify cache is now stale
 			isFresh := fs.isCacheFresh(rootID)

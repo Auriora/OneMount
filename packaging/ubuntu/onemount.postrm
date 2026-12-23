@@ -10,7 +10,7 @@ case "$1" in
         fi
 
         # Update icon cache
-        if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+        if [ -d /usr/share/icons/onemount ] && command -v gtk-update-icon-cache >/dev/null 2>&1; then
             gtk-update-icon-cache -q -t -f /usr/share/icons/onemount || true
         fi
 

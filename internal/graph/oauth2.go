@@ -10,8 +10,8 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	mountconfig "github.com/auriora/onemount/internal/config"
@@ -58,20 +58,19 @@ func GetAuthTokensPathFromCacheDir(cacheDir string) string {
 	return filepath.Join(cacheDir, AuthTokensFileName)
 }
 
-// SaveAuthTokens saves authentication tokens to a file.
-// If the auth struct contains an account email, tokens will be saved to the account-based location.
-// Otherwise, tokens will be saved to the specified file path for backward compatibility.
+// SaveAuthTokens publishes the new login only after a complete private write.
 func SaveAuthTokens(auth *Auth, file string) error {
-	auth.Path = file
-	byteData, _ := json.Marshal(auth)
-
-	// Ensure directory exists
-	dir := filepath.Dir(file)
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		return fmt.Errorf("failed to create directory for auth tokens: %w", err)
+	next := *auth
+	next.Path = file
+	data, err := json.Marshal(next)
+	if err != nil {
+		return err
 	}
-
-	return os.WriteFile(file, byteData, 0600)
+	if err = mountconfig.WritePrivateFile(file, data); err != nil {
+		return err
+	}
+	auth.Path = file
+	return nil
 }
 
 // LoadAuthTokens loads authentication tokens from a file
@@ -81,8 +80,9 @@ func LoadAuthTokens(file string) (*Auth, error) {
 	if err != nil {
 		return nil, err
 	}
-	auth.Path = file
 	err = json.Unmarshal(contents, auth)
+	// A migrated file can contain a stale path from the previous location.
+	auth.Path = file
 	if err != nil {
 		return nil, err
 	}
@@ -97,19 +97,9 @@ func LoadAuthTokens(file string) (*Auth, error) {
 // It first checks the mount registry, then falls back to reading from auth tokens if needed.
 // This function is primarily for backward compatibility and display purposes.
 func GetAccountName(cacheDir, instance string) (string, error) {
-	// First, try to get the account from the registry
-	userConfigDir, err := os.UserConfigDir()
-	if err == nil {
-		configDir := filepath.Join(userConfigDir, "onemount")
-		// We need to unescapethe instance to get the mount point
-		mountPoint := unit.UnitNamePathUnescape(instance)
-
-		registry, err := mountconfig.NewMountsRegistry(configDir)
-		if err == nil {
-			if account, exists := registry.GetAccount(mountPoint); exists && account != "" {
-				return account, nil
-			}
-		}
+	account, err := resolveAccountFromRegistry(instance)
+	if err != nil || account != "" {
+		return account, err
 	}
 
 	// Fallback: Try to find tokens in any location and read the account from there
@@ -197,78 +187,67 @@ func (a *Auth) applyDefaults() error {
 
 // createRefreshTokenRequest creates the HTTP request for refreshing tokens
 func (a *Auth) createRefreshTokenRequest() *strings.Reader {
-	return strings.NewReader("client_id=" + a.ClientID +
-		"&redirect_uri=" + a.RedirectURL +
-		"&refresh_token=" + a.RefreshToken +
-		"&grant_type=refresh_token")
+	return strings.NewReader(url.Values{"client_id": {a.ClientID}, "redirect_uri": {a.RedirectURL}, "refresh_token": {a.RefreshToken}, "grant_type": {"refresh_token"}}.Encode())
 }
 
-// handleRefreshResponse processes the response from the token refresh request
-// Returns true if reauthorization is needed
-func (a *Auth) handleRefreshResponse(resp *http.Response, err error) (bool, error) {
-	if err != nil {
-		if IsOffline(err) || resp == nil {
-			logging.Trace().Err(err).Msg("Network unreachable during token renewal, ignoring.")
-			return false, err
-		}
-		logging.Error().Err(err).Msg("Could not POST to renew tokens, forcing reauth.")
-		return true, err
-	}
+// Keep Auth copyable for persistence and test fixtures. Only the short
+// publication and snapshot operations share a lock across accounts.
+var renewals = struct {
+	sync.Mutex
+	active map[*Auth]*renewal
+}{active: make(map[*Auth]*renewal)}
 
-	// Check for non-2xx status codes which indicate auth failure
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		logging.Error().Int("status_code", resp.StatusCode).Msg("Token refresh failed with non-2xx status code")
-		return true, fmt.Errorf("token refresh failed with status code %d", resp.StatusCode)
-	}
-
-	// put here so as to avoid spamming the log when offline
-	logging.Info().Msg("Auth tokens expired, attempting renewal.")
-	return false, nil
+type renewal struct {
+	done chan struct{}
+	err  error
 }
 
-// updateTokenExpiration updates token expiration times
-func (a *Auth) updateTokenExpiration(oldTime int64) {
-	if a.ExpiresAt == oldTime {
-		a.ExpiresAt = time.Now().Unix() + a.ExpiresIn
-	}
+// Snapshot returns a consistent view while another request renews a login.
+func (a *Auth) Snapshot() Auth {
+	renewals.Lock()
+	defer renewals.Unlock()
+	return *a
 }
 
-// handleFailedRefresh handles the case when token refresh fails
-// Returns an error if reauthentication failed
-// Uses the context from the Refresh method
-func (a *Auth) handleFailedRefresh(ctx context.Context, resp *http.Response, body []byte, reauth bool) error {
-	if reauth || a.AccessToken == "" || a.RefreshToken == "" {
-		logging.Error().
-			Str("response", string(body)).
-			Int("http_code", resp.StatusCode).
-			Msg("Failed to renew access tokens. Attempting to reauthenticate.")
-
-		newAuth, err := newAuth(ctx, a.AuthConfig, a.Path, false)
-		if err != nil {
-			logging.Error().Err(err).Msg("Failed to reauthenticate. Using existing tokens.")
-			return fmt.Errorf("failed to refresh token: reauthentication failed: %w", err)
-		}
-		*a = *newAuth
-	} else {
-		err := a.ToFile(a.Path)
-		if err != nil {
-			logging.Warn().Err(err).Msg("handleFailedRefresh() Failed to save auth tokens to file")
-			return fmt.Errorf("failed to refresh token: could not save auth tokens to file: %w", err)
-		}
-	}
-	return nil
-}
-
-// Refresh auth tokens if expired.
-// Returns an error if the refresh failed and couldn't be recovered.
-// If ctx is nil, context.Background() will be used.
+// Refresh coalesces concurrent renewal attempts for one login. A waiting
+// request can cancel without interrupting the owner or unrelated accounts.
 func (a *Auth) Refresh(ctx context.Context) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	renewals.Lock()
+	if a.ExpiresAt > time.Now().Unix() {
+		renewals.Unlock()
+		return nil
+	}
+	if flight := renewals.active[a]; flight != nil {
+		renewals.Unlock()
+		select {
+		case <-flight.done:
+			return flight.err
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	flight := &renewal{done: make(chan struct{})}
+	renewals.active[a] = flight
+	candidate := *a
+	renewals.Unlock()
+	flight.err = candidate.renew(ctx)
+	renewals.Lock()
+	if flight.err == nil {
+		a.AccessToken, a.RefreshToken = candidate.AccessToken, candidate.RefreshToken
+		a.ExpiresAt, a.ExpiresIn = candidate.ExpiresAt, candidate.ExpiresIn
+	}
+	delete(renewals.active, a)
+	close(flight.done)
+	renewals.Unlock()
+	return flight.err
+}
 
+func (a *Auth) renew(ctx context.Context) error {
 	if a.ExpiresAt <= time.Now().Unix() {
-		oldTime := a.ExpiresAt
+
 		postData := a.createRefreshTokenRequest()
 
 		req, err := http.NewRequestWithContext(ctx, "POST", a.TokenURL, postData)
@@ -280,51 +259,50 @@ func (a *Auth) Refresh(ctx context.Context) error {
 		client := getHTTPClient()
 		resp, err := client.Do(req)
 
-		reauth, respErr := a.handleRefreshResponse(resp, err)
-		if respErr != nil {
-			if IsOffline(err) || resp == nil {
-				return fmt.Errorf("network is offline during token renewal: %w", respErr)
-			}
-			return fmt.Errorf("failed to refresh token: %w", respErr)
+		if err != nil {
+			return fmt.Errorf("token renewal failed: %w", err)
 		}
-
-		if resp != nil {
-			defer func(Body io.ReadCloser) {
-				err := Body.Close()
-				if err != nil {
-					logging.Warn().Err(err).Msg("Failed to close refresh response body")
-				}
-			}(resp.Body)
-			body, err := io.ReadAll(resp.Body)
-			if err != nil {
-				return fmt.Errorf("failed to read refresh response body: %w", err)
-			}
-
-			if err := json.Unmarshal(body, &a); err != nil {
-				return fmt.Errorf("failed to parse refresh response: %w", err)
-			}
-
-			// Only update expiration time if the refresh was successful
-			if !reauth && resp.StatusCode >= 200 && resp.StatusCode < 300 {
-				a.updateTokenExpiration(oldTime)
-			}
-
-			refreshErr := a.handleFailedRefresh(ctx, resp, body, reauth)
-			if refreshErr != nil {
-				return refreshErr
+		defer resp.Body.Close()
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			return fmt.Errorf("token refresh failed with status code %d", resp.StatusCode)
+		}
+		// Do not partially update a live login on an incomplete response. The
+		// provider may omit refresh_token when the current one is still valid.
+		var reply struct {
+			Access   string `json:"access_token"`
+			Refresh  string `json:"refresh_token"`
+			Lifetime int64  `json:"expires_in"`
+			Expiry   int64  `json:"expires_at"`
+		}
+		if err := json.NewDecoder(resp.Body).Decode(&reply); err != nil {
+			return errors.New("invalid renewal response")
+		}
+		next := *a
+		next.AccessToken = reply.Access
+		if reply.Refresh != "" {
+			next.RefreshToken = reply.Refresh
+		}
+		next.ExpiresIn = reply.Lifetime
+		next.ExpiresAt = reply.Expiry
+		if next.ExpiresAt == 0 {
+			next.ExpiresAt = time.Now().Unix() + reply.Lifetime
+		}
+		if next.AccessToken == "" || next.RefreshToken == "" || next.ExpiresAt <= time.Now().Unix() {
+			return errors.New("incomplete renewal response")
+		}
+		if next.Path != "" {
+			if err := next.ToFile(next.Path); err != nil {
+				return fmt.Errorf("persist renewed login: %w", err)
 			}
 		}
+		*a = next
 	}
 	return nil
 }
 
 // Get the appropriate authentication URL for the Graph OAuth2 challenge.
 func getAuthURL(a AuthConfig) string {
-	return a.CodeURL +
-		"?client_id=" + a.ClientID +
-		"&scope=" + url.PathEscape("user.read files.readwrite.all offline_access") +
-		"&response_type=code" +
-		"&redirect_uri=" + a.RedirectURL
+	return a.CodeURL + "?" + url.Values{"client_id": {a.ClientID}, "scope": {"user.read files.readwrite.all offline_access"}, "response_type": {"code"}, "redirect_uri": {a.RedirectURL}}.Encode()
 }
 
 // getAuthCodeHeadless has the user perform authentication in their own browser
@@ -344,13 +322,16 @@ func getAuthCodeHeadless(a AuthConfig, accountName string) (string, error) {
 
 // parseAuthCode is used to parse the auth code out of the redirect the server gives us
 // after successful authentication
-func parseAuthCode(url string) (string, error) {
-	rexp := regexp.MustCompile("code=([a-zA-Z0-9-_.]+)")
-	code := rexp.FindString(url)
-	if len(code) == 0 {
-		return "", errors.New("invalid auth code")
+func parseAuthCode(raw string) (string, error) {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return "", errors.New("invalid authentication redirect")
 	}
-	return code[5:], nil
+	query, err := url.ParseQuery(u.RawQuery)
+	if err != nil || len(query["code"]) != 1 || query.Get("code") == "" || query.Has("error") {
+		return "", errors.New("invalid authentication redirect")
+	}
+	return query.Get("code"), nil
 }
 
 // Exchange an auth code for a set of access tokens (returned as a new Auth struct).
@@ -360,10 +341,7 @@ func getAuthTokens(ctx context.Context, a AuthConfig, authCode string) (*Auth, e
 		ctx = context.Background()
 	}
 
-	postData := strings.NewReader("client_id=" + a.ClientID +
-		"&redirect_uri=" + a.RedirectURL +
-		"&code=" + authCode +
-		"&grant_type=authorization_code")
+	postData := strings.NewReader(url.Values{"client_id": {a.ClientID}, "redirect_uri": {a.RedirectURL}, "code": {authCode}, "grant_type": {"authorization_code"}}.Encode())
 
 	req, err := http.NewRequestWithContext(ctx, "POST", a.TokenURL, postData)
 	if err != nil {
@@ -398,30 +376,8 @@ func getAuthTokens(ctx context.Context, a AuthConfig, authCode string) (*Auth, e
 	}
 	auth.AuthConfig = a
 
-	if auth.AccessToken == "" || auth.RefreshToken == "" {
-		var authErr AuthError
-		var errMsg string
-
-		if err := json.Unmarshal(body, &authErr); err == nil {
-			// we got a parseable error message out of microsoft's servers
-			errMsg = fmt.Sprintf("Failed to retrieve access tokens: %s - %s",
-				authErr.Error, authErr.ErrorDescription)
-			logging.Error().
-				Int("status", resp.StatusCode).
-				Str("error", authErr.Error).
-				Str("errorDescription", authErr.ErrorDescription).
-				Str("helpUrl", authErr.ErrorURI).
-				Msg(errMsg)
-		} else {
-			// things are extra broken and this is an error type we haven't seen before
-			errMsg = "Failed to retrieve access tokens with unknown error format"
-			logging.Error().
-				Int("status", resp.StatusCode).
-				Str("response", string(body)).
-				Err(err).
-				Msg(errMsg)
-		}
-		return nil, errors.New(errMsg)
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 || auth.AccessToken == "" || auth.RefreshToken == "" {
+		return nil, fmt.Errorf("authentication exchange failed (HTTP %d)", resp.StatusCode)
 	}
 	return &auth, nil
 }
@@ -465,14 +421,39 @@ func newAuth(ctx context.Context, config AuthConfig, path string, headless bool)
 		return nil, fmt.Errorf("failed to get auth tokens: %w", err)
 	}
 
-	if user, err := GetUserWithContext(ctx, auth); err == nil {
-		auth.Account = user.UserPrincipalName
+	user, err := GetUserWithContext(ctx, auth)
+	if err != nil || strings.TrimSpace(user.UserPrincipalName) == "" {
+		return nil, errors.New("could not confirm signed-in account")
 	}
-
-	if err := auth.ToFile(path); err != nil {
-		logging.Warn().Err(err).Msg("newAuth() Failed to save auth tokens to file")
+	auth.Account = user.UserPrincipalName
+	if path != "" {
+		if err := SaveAuthTokens(auth, path); err != nil {
+			return nil, fmt.Errorf("persist login: %w", err)
+		}
 	}
+	return auth, nil
+}
 
+// Reauthenticate always requests a fresh login without removing any fallback.
+func Reauthenticate(ctx context.Context, config AuthConfig, cacheDir, instance string, headless bool) (*Auth, error) {
+	account, err := resolveAccountFromRegistry(instance)
+	if err != nil {
+		return nil, err
+	}
+	return replaceLogin(cacheDir, account, func() (*Auth, error) { return newAuth(ctx, config, "", headless) })
+}
+
+func replaceLogin(cacheDir, expected string, signIn func() (*Auth, error)) (*Auth, error) {
+	auth, err := signIn()
+	if err != nil {
+		return nil, err
+	}
+	if auth == nil || strings.TrimSpace(auth.Account) == "" || (expected != "" && !strings.EqualFold(expected, auth.Account)) {
+		return nil, errors.New("signed-in account does not match mount")
+	}
+	if err := SaveAuthTokens(auth, GetAuthTokensPathByAccount(cacheDir, auth.Account)); err != nil {
+		return nil, fmt.Errorf("persist account login: %w", err)
+	}
 	return auth, nil
 }
 
@@ -505,67 +486,15 @@ func Authenticate(ctx context.Context, config AuthConfig, path string, headless 
 	return auth, nil
 }
 
-// AuthenticateWithAccountStorage performs authentication using account-based token storage.
-// This function automatically determines the token storage location based on the account email,
-// providing mount-point-independent token storage with automatic migration from old locations.
-//
-// Parameters:
-//   - ctx: Context for cancellation and timeouts (nil uses context.Background())
-//   - config: OAuth2 configuration
-//   - cacheDir: Base cache directory (typically ~/.cache/onemount)
-//   - instance: Mount instance name (for backward compatibility with old token locations)
-//   - headless: Whether to use headless authentication (terminal-based)
-//
-// Token Search Strategy:
-//  1. Try to load existing tokens from any location (account-based, instance-based, or legacy)
-//  2. If tokens found, extract account email and use account-based storage going forward
-//  3. If no tokens found, perform new authentication and save to account-based location
-//  4. Automatically migrate tokens from old locations to account-based location
-//
-// Returns:
-//   - *Auth: Authentication tokens
-//   - error: Any error that occurred during authentication
-//
-// Example:
-//
-//	auth, err := AuthenticateWithAccountStorage(ctx, config, cacheDir, instance, false)
-//	if err != nil {
-//	    return fmt.Errorf("authentication failed: %w", err)
-//	}
-//
-// resolveAccountFromRegistry looks up the account email for a mount point
-// from the mount-account registry. Returns empty string if not found.
-func resolveAccountFromRegistry(instance string) string {
-	userConfigDir, err := os.UserConfigDir()
+// A missing entry permits migration. An unreadable registry cannot safely
+// select a fallback login for the mount.
+func resolveAccountFromRegistry(instance string) (string, error) {
+	registry, err := mountconfig.NewMountsRegistry("")
 	if err != nil {
-		logging.Warn().Err(err).Msg("Failed to get user config directory for registry lookup")
-		return ""
+		return "", fmt.Errorf("load mount registry: %w", err)
 	}
-
-	configDirPath := filepath.Join(userConfigDir, "onemount")
-	mountPoint := unit.UnitNamePathUnescape(instance)
-
-	logging.Debug().
-		Str("mountPoint", mountPoint).
-		Str("configDir", configDirPath).
-		Msg("Checking registry for account")
-
-	registry, regErr := mountconfig.NewMountsRegistry(configDirPath)
-	if regErr != nil {
-		logging.Warn().Err(regErr).Str("configDir", configDirPath).Msg("Failed to load mounts registry")
-		return ""
-	}
-
-	account, exists := registry.GetAccount(mountPoint)
-	if !exists || account == "" {
-		logging.Debug().Str("mountPoint", mountPoint).Bool("exists", exists).
-			Msg("Mount not found in registry or no account associated")
-		return ""
-	}
-
-	logging.Debug().Str("mountPoint", mountPoint).Str("account", account).
-		Msg("Found account in registry")
-	return account
+	account, _ := registry.GetAccount(unit.UnitNamePathUnescape(instance))
+	return account, nil
 }
 
 // loadAndRefreshAuth loads auth tokens from a file path, refreshes them if needed,
@@ -581,11 +510,13 @@ func loadAndRefreshAuth(ctx context.Context, tokenPath string) *Auth {
 		Msg("Loaded auth tokens")
 
 	if err := auth.Refresh(ctx); err != nil {
-		logging.Warn().Err(err).Msg("Failed to refresh auth tokens, continuing with existing tokens")
+		logging.Warn().Err(err).Msg("Login renewal failed, preserving cached access")
 	}
 	return auth
 }
 
+// AuthenticateWithAccountStorage prefers a registered account over fallback
+// locations and migrates an older matching login before refreshing it.
 func AuthenticateWithAccountStorage(ctx context.Context, config AuthConfig, cacheDir, instance string, headless bool) (*Auth, error) {
 	if ctx == nil {
 		ctx = context.Background()
@@ -598,31 +529,29 @@ func AuthenticateWithAccountStorage(ctx context.Context, config AuthConfig, cach
 		Msg("AuthenticateWithAccountStorage called")
 
 	// Step 1: Resolve account email from the mount-account registry (if known)
-	accountEmail := resolveAccountFromRegistry(instance)
+	accountEmail, err := resolveAccountFromRegistry(instance)
+	if err != nil {
+		return nil, err
+	}
 
 	// Step 2: Use FindAuthTokens to locate existing tokens (handles migration automatically)
 	tokenPath, err := FindAuthTokens(cacheDir, instance, accountEmail)
 	if err != nil {
-		logging.Warn().Err(err).Msg("Error searching for auth tokens")
+		return nil, err
 	}
 
-	// Step 3: Try to load tokens from the resolved path
+	// A fallback can outlive a registry entry. Resolve its identity before
+	// renewal so an older refresh token never supersedes a rotated login.
+	if accountEmail == "" && tokenPath != "" {
+		if old, loadErr := LoadAuthTokens(tokenPath); loadErr == nil && old.Account != "" {
+			tokenPath, err = FindAuthTokens(cacheDir, instance, old.Account)
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
 	if tokenPath != "" {
 		if auth := loadAndRefreshAuth(ctx, tokenPath); auth != nil {
-			// If we loaded from a non-account-based path and now know the account,
-			// ensure migration happened (FindAuthTokens handles this, but the loaded
-			// auth may have the account email we didn't have before)
-			if auth.Account != "" && accountEmail == "" {
-				newPath := GetAuthTokensPathByAccount(cacheDir, auth.Account)
-				if newPath != "" && newPath != tokenPath {
-					if migErr := migrateTokens(tokenPath, newPath); migErr == nil {
-						auth.Path = newPath
-						logging.Info().Str("from", tokenPath).Str("to", newPath).
-							Msg("Migrated auth tokens to account-based location after loading")
-					}
-				}
-			}
-
 			// Attempt cleanup of old deprecated token files
 			if auth.Account != "" {
 				if removed, _ := CleanupOldTokens(cacheDir, instance, auth.Account); len(removed) > 0 {
@@ -634,32 +563,5 @@ func AuthenticateWithAccountStorage(ctx context.Context, config AuthConfig, cach
 		}
 	}
 
-	// Step 4: No existing tokens found or loadable — perform new authentication
-	tempPath := filepath.Join(cacheDir, ".temp_auth_tokens.json")
-	newAuthResult, authErr := newAuth(ctx, config, tempPath, headless)
-	if authErr != nil {
-		return nil, fmt.Errorf("authentication failed: %w", authErr)
-	}
-	auth := newAuthResult
-
-	// Step 5: Move tokens to account-based location now that we know the account email
-	if auth.Account != "" {
-		accountPath := GetAuthTokensPathByAccount(cacheDir, auth.Account)
-		if accountPath != "" {
-			if err := os.MkdirAll(filepath.Dir(accountPath), 0700); err != nil {
-				logging.Warn().Err(err).Str("path", accountPath).
-					Msg("Failed to create directory for account-based tokens, using temporary location")
-			} else if err := auth.ToFile(accountPath); err == nil {
-				auth.Path = accountPath
-				os.Remove(tempPath)
-				logging.Info().Str("path", accountPath).Str("account", auth.Account).
-					Msg("Saved new auth tokens to account-based location")
-			} else {
-				logging.Warn().Err(err).Str("path", accountPath).
-					Msg("Failed to save tokens to account-based location, using temporary location")
-			}
-		}
-	}
-
-	return auth, nil
+	return Reauthenticate(ctx, config, cacheDir, instance, headless)
 }

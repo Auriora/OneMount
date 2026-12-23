@@ -225,6 +225,15 @@ type driveChildren = api.DriveChildren
 
 // this is the internal method that actually fetches an item's children
 func getItemChildren(pollURL string, auth *Auth) ([]*DriveItem, error) {
+	return listChildren(context.Background(), pollURL, auth)
+}
+
+// GetItemChildrenContext stops paginated metadata reads on mount shutdown.
+func GetItemChildrenContext(ctx context.Context, id string, auth *Auth) ([]*DriveItem, error) {
+	return listChildren(ctx, childrenPathID(id), auth)
+}
+
+func listChildren(ctx context.Context, pollURL string, auth *Auth) ([]*DriveItem, error) {
 	logging.Debug().Str("pollURL", pollURL).Msg("Starting getItemChildren")
 	fetched := make([]*DriveItem, 0)
 	pageCount := 0
@@ -234,7 +243,7 @@ func getItemChildren(pollURL string, auth *Auth) ([]*DriveItem, error) {
 		logging.Debug().Str("pollURL", pollURL).Int("pageCount", pageCount).Msg("Fetching page of children")
 
 		logging.Debug().Str("pollURL", pollURL).Int("pageCount", pageCount).Msg("About to call Get for children page")
-		body, err := Get(pollURL, auth)
+		body, err := RequestWithContext(ctx, pollURL, auth, "GET", nil)
 		logging.Debug().Str("pollURL", pollURL).Int("pageCount", pageCount).Err(err).Msg("Returned from Get for children page")
 
 		if err != nil {

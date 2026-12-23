@@ -3,11 +3,14 @@ package graph
 import (
 	"context"
 	"fmt"
-	"github.com/auriora/onemount/internal/testutil"
-	"github.com/auriora/onemount/internal/testutil/framework"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"testing"
 	"time"
+
+	"github.com/auriora/onemount/internal/testutil/framework"
+	"github.com/stretchr/testify/require"
 )
 
 // TestUT_GR_18_01_ParseAuthCode_VariousFormats_ExtractsCorrectCode tests the parseAuthCode function with various inputs.
@@ -178,80 +181,19 @@ func TestUT_GR_19_01_Auth_LoadFromFile_TokensLoadedSuccessfully(t *testing.T) {
 //	Expected Result Authentication tokens are successfully refreshed
 //	Notes: This test verifies that authentication tokens can be refreshed.
 func TestUT_GR_20_01_Auth_TokenRefresh_TokensRefreshedSuccessfully(t *testing.T) {
-	// Create a test fixture
-	fixture := framework.NewUnitTestFixture("AuthRefreshFixture")
-
-	// Set up the fixture
-	fixture.WithSetup(func(t *testing.T) (interface{}, error) {
-		// Get mock auth object
-		mockAuth := testutil.GetMockAuth()
-
-		// Convert MockAuth to graph.Auth
-		auth := &Auth{
-			AuthConfig: AuthConfig{
-				ClientID:    mockAuth.ClientID,
-				CodeURL:     mockAuth.CodeURL,
-				TokenURL:    mockAuth.TokenURL,
-				RedirectURL: mockAuth.RedirectURL,
-			},
-			Account:      mockAuth.Account,
-			ExpiresIn:    mockAuth.ExpiresIn,
-			ExpiresAt:    mockAuth.ExpiresAt,
-			AccessToken:  mockAuth.AccessToken,
-			RefreshToken: mockAuth.RefreshToken,
-			Path:         mockAuth.Path,
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.FormValue("refresh_token") != "fixture" {
+			w.WriteHeader(http.StatusBadRequest)
+			return
 		}
-
-		fmt.Printf("Created mock Auth for refresh test: %+v\n", auth)
-		return auth, nil
-	})
-
-	// Use the fixture to run the test
-	fixture.Use(t, func(t *testing.T, fixtureObj interface{}) {
-		// Create assertions helper
-		assert := framework.NewAssert(t)
-
-		// Get the Auth object from the fixture setup data
-		fixture := fixtureObj.(*framework.UnitTestFixture)
-		auth, ok := fixture.SetupData.(*Auth)
-		assert.True(ok, "Expected fixture setup data to be of type *Auth, but got %T", fixture.SetupData)
-
-		// Step 1: Verify the Auth object is valid
-		assert.NotEqual("", auth.AccessToken, "Access token should not be empty")
-		assert.NotEqual("", auth.RefreshToken, "Refresh token should not be empty")
-
-		// In a real test, we would save the original access token for comparison
-		// But since we're not using it in this stub implementation, we'll just note it
-		// originalAccessToken := auth.AccessToken
-
-		// Step 2: Force an auth refresh by setting ExpiresAt to 0
-		auth.ExpiresAt = 0
-
-		// Step 3: Refresh the authentication tokens
-		err := auth.Refresh(context.Background())
-
-		// Note: In a real test, we would expect this to succeed
-		// However, since this is a stub implementation and we don't have a real refresh token,
-		// we'll just check that the Refresh method was called
-
-		// Step 4: Check if the new expiration time is in the future
-		// In a real test with a valid refresh token, we would expect:
-		// 1. The refresh to succeed (err == nil)
-		// 2. The access token to be different from the original
-		// 3. The expiration time to be in the future
-
-		// For this stub implementation, we'll just note what we would check
-		// assert.NoError(err, "Auth refresh should succeed")
-		// assert.NotEqual(originalAccessToken, auth.AccessToken, "Access token should be different after refresh")
-		// assert.Greater(auth.ExpiresAt, time.Now().Unix(), "Expiration time should be in the future")
-
-		// Since we can't actually refresh the token in this test environment,
-		// we'll just check that the Refresh method was called
-		assert.NotNil(err, "Auth refresh should fail in test environment without valid tokens")
-
-		// Note: In a real implementation with mock HTTP responses, we would set up the mock
-		// to return a successful response with new tokens
-	})
+		fmt.Fprint(w, `{"access_token":"renewed","expires_in":3600}`)
+	}))
+	defer server.Close()
+	auth := &Auth{AuthConfig: AuthConfig{TokenURL: server.URL}, AccessToken: "expired", RefreshToken: "fixture"}
+	require.NoError(t, auth.Refresh(context.Background()))
+	require.Equal(t, "renewed", auth.AccessToken)
+	require.Equal(t, "fixture", auth.RefreshToken, "preserve a refresh token omitted by the service")
+	require.Greater(t, auth.ExpiresAt, time.Now().Unix())
 }
 
 // TestUT_GR_21_01_AuthConfig_MergeWithDefaults_PreservesCustomValues tests merging authentication configuration with default values.
@@ -347,11 +289,17 @@ func TestUT_GR_22_01_Auth_FailureWithNetwork_ReturnsErrorAndInvalidState(t *test
 		assert.NotEqual("", auth.TokenURL, "TokenURL should have a default value")
 		assert.NotEqual("", auth.RedirectURL, "RedirectURL should have a default value")
 
-		// Step 3: Attempt to refresh the tokens
+		// Fail locally without contacting the default service.
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			http.Error(w, "private fixture marker", http.StatusUnauthorized)
+		}))
+		defer server.Close()
+		auth.TokenURL = server.URL
 		err = auth.Refresh(context.Background())
 
 		// Step 4: Check if an error is returned and the auth state is still invalid
-		assert.Error(err, "Auth refresh should fail with invalid credentials")
+		require.ErrorContains(t, err, "401")
+		require.NotContains(t, err.Error(), "private fixture marker")
 
 		// Verify that the auth state is still invalid
 		assert.Equal("invalid-token", auth.AccessToken, "Access token should still be 'invalid-token'")

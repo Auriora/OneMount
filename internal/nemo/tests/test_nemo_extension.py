@@ -357,3 +357,44 @@ class TestErrorHandling:
             extension = nemo_onemount.module_init()
             
             assert isinstance(extension, nemo_onemount.OneMountExtension)
+
+
+def test_real_callback_resolves_mount_path_and_handles_late_service(mock_dbus, mock_proc_mounts):
+    proxy = mock_dbus["proxy"]
+    mock_dbus["bus"].get_object.side_effect = [RuntimeError("not ready"), proxy]
+    extension = nemo_onemount.OneMountExtension()
+    assert extension.dbus_proxy is None
+    file = Mock()
+    path = mock_proc_mounts + "/Readiness.txt"
+    file.get_location().get_path.return_value = path
+    method = proxy.get_dbus_method.return_value
+    method.return_value = "LocalModified"
+    extension.file_status_cache[path] = "Unknown"
+    extension.update_file_info(file)
+    method.assert_called_once_with("/Readiness.txt")
+    file.add_emblem.assert_called_once_with("emblem-synchronizing-locally-modified")
+    extension._on_file_status_changed("/Readiness.txt", "Syncing")
+    assert extension.file_status_cache[path] == "Syncing"
+    extension.setup_dbus_signals()
+    mock_dbus["bus"].add_signal_receiver.assert_called_once()
+
+
+def test_ambiguous_service_uses_mount_xattr(mock_dbus, mock_proc_mounts):
+    extension = nemo_onemount.OneMountExtension()
+    file = Mock()
+    path = mock_proc_mounts + "/shared.txt"
+    file.get_location().get_path.return_value = path
+    with patch.object(extension, "_get_onemount_mounts", return_value=[mock_proc_mounts, "/second"]), \
+            patch("os.getxattr", return_value=b"Error") as read_status:
+        extension.update_file_info(file)
+    read_status.assert_called_once_with(path, "user.onemount.status")
+    mock_dbus["proxy"].get_dbus_method.assert_not_called()
+    file.add_emblem.assert_called_once_with("emblem-error")
+
+
+def test_escaped_mount_path_and_filesystem_type(mock_dbus):
+    extension = nemo_onemount.OneMountExtension()
+    lines = ["onemount /test\\040folder fuse.onemount rw 0 0", "fuse.onemount /other tmpfs rw 0 0"]
+    with patch("builtins.open", create=True) as mounts:
+        mounts.return_value.__enter__.return_value.__iter__ = lambda self: iter(lines)
+        assert extension._get_onemount_mounts() == ["/test folder"]

@@ -67,7 +67,7 @@ func (i *Inode) AsJSON() []byte {
 	defer i.mu.RUnlock()
 	data, _ := json.Marshal(SerializeableInode{
 		DriveItem: i.DriveItem,
-		Children:  i.children,
+		Children:  i.childIDsLocked(),
 		Subdir:    i.subdir,
 		Mode:      i.mode,
 		Xattrs:    i.xattrs,
@@ -229,7 +229,7 @@ func (i *Inode) HasChanges() bool {
 func (i *Inode) HasChildren() bool {
 	i.mu.RLock()
 	defer i.mu.RUnlock()
-	return len(i.children) > 0
+	return i.packedIDs != "" || len(i.children) > 0
 }
 
 // makeattr is a convenience function to create a set of filesystem attrs for
@@ -382,18 +382,17 @@ func (i *Inode) SetHasChanges(hasChanges bool) {
 func (i *Inode) GetChildren() []string {
 	i.mu.RLock()
 	defer i.mu.RUnlock()
-	if len(i.children) == 0 {
-		return nil
+	if i.packedIDs != "" {
+		return i.childIDsLocked()
 	}
-	children := make([]string, len(i.children))
-	copy(children, i.children)
-	return children
+	return cloneStringSlice(i.children)
 }
 
 // SetChildren sets the children of the Inode.
 func (i *Inode) SetChildren(children []string) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
+	i.packedIDs = ""
 	i.children = children
 }
 
@@ -401,6 +400,7 @@ func (i *Inode) SetChildren(children []string) {
 func (i *Inode) AddChild(child string) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
+	i.expandChildrenLocked()
 	i.children = append(i.children, child)
 }
 
@@ -525,4 +525,37 @@ func (i *Inode) RemoveXattr(name string) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	delete(i.xattrs, name)
+}
+
+// A directory with many remote IDs otherwise retains a slice of two-word
+// string descriptors plus a separate allocation for every ID. Only compact
+// complete snapshots. Mutable and small directories keep the ordinary slice.
+func (i *Inode) packChildrenLocked() {
+	const minPackedChildren = 32
+	if len(i.children) < minPackedChildren {
+		return
+	}
+	for _, id := range i.children {
+		if id == "" || strings.IndexByte(id, 0) >= 0 {
+			return
+		}
+	}
+	i.packedIDs = strings.Join(i.children, "\x00")
+	i.children = nil
+}
+
+// childIDsLocked returns a read-only view for callers holding i.mu.
+func (i *Inode) childIDsLocked() []string {
+	if i.packedIDs != "" {
+		return strings.Split(i.packedIDs, "\x00")
+	}
+	return i.children
+}
+
+// expandChildrenLocked restores the mutable representation before a change.
+func (i *Inode) expandChildrenLocked() {
+	if i.packedIDs != "" {
+		i.children = i.childIDsLocked()
+		i.packedIDs = ""
+	}
 }

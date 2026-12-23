@@ -11,6 +11,18 @@ import (
 	"github.com/hanwen/go-fuse/v2/fuse"
 )
 
+// NewMountOptions keeps plain directory reads separate from kernel lookups.
+// READDIRPLUS would give every listed file a persistent kernel node even
+// when the application only asked for names.
+func NewMountOptions(name string) *fuse.MountOptions {
+	return &fuse.MountOptions{
+		Name:               name,
+		FsName:             name,
+		MaxBackground:      1024,
+		DisableReadDirPlus: true,
+	}
+}
+
 // Mkdir creates a directory.
 func (f *Filesystem) Mkdir(_ <-chan struct{}, in *fuse.MkdirIn, name string, out *fuse.EntryOut) fuse.Status {
 	if isNameRestricted(name) {
@@ -182,7 +194,12 @@ func (f *Filesystem) ReadDirPlus(cancel <-chan struct{}, in *fuse.ReadIn, out *f
 		return fuse.OK
 	}
 
-	inode := entries[in.Offset]
+	// Only PLUS promises a real kernel lookup. Ordinary ReadDir may
+	// return an unknown inode number for an unreferenced file.
+	inode, err := f.resolveListedChild(entries[in.Offset])
+	if err != nil {
+		return fuse.EIO
+	}
 	entry := fuse.DirEntry{
 		Ino:  inode.NodeID(),
 		Mode: inode.Mode(),
@@ -261,7 +278,10 @@ func (f *Filesystem) Lookup(_ <-chan struct{}, in *fuse.InHeader, name string, o
 		Str("name", name).
 		Msg("")
 
-	child, _ := f.GetChild(id, strings.ToLower(name), f.auth)
+	child := f.lookupAttributes(id, name)
+	if child == nil {
+		child, _ = f.GetChild(id, strings.ToLower(name), f.auth)
+	}
 	if child == nil {
 		return fuse.ENOENT
 	}

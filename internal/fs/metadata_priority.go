@@ -113,12 +113,10 @@ func (m *MetadataRequestManager) Stop() {
 
 // QueueChildrenRequest queues a request to fetch children of a directory
 func (m *MetadataRequestManager) QueueChildrenRequest(id string, auth *graph.Auth, priority MetadataPriority, callback func([]*graph.DriveItem, error)) error {
+	// A request may have multiple waiters. Its lifetime belongs to the mount.
 	ctx := context.Background()
-	if priority == PriorityForeground {
-		// Add timeout for foreground requests to prevent hanging
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, 30*time.Second)
-		defer cancel()
+	if m.fs != nil && m.fs.ctx != nil {
+		ctx = m.fs.ctx
 	}
 
 	request := &MetadataRequest{
@@ -312,7 +310,17 @@ func (m *MetadataRequestManager) processRequest(workerID int, request *MetadataR
 
 	switch request.Type {
 	case "children":
-		result, err = graph.GetItemChildren(request.ID, request.Auth)
+		ctx := request.Context
+		if ctx == nil {
+			ctx = context.Background()
+		}
+		timeout := 30 * time.Second
+		if m.fs != nil && m.fs.timeoutConfig != nil && m.fs.timeoutConfig.MetadataRequestTimeout > 0 {
+			timeout = m.fs.timeoutConfig.MetadataRequestTimeout
+		}
+		ctx, cancel := context.WithTimeout(ctx, timeout)
+		result, err = graph.GetItemChildrenContext(ctx, request.ID, request.Auth)
+		cancel()
 	case "item":
 		item, itemErr := graph.GetItem(request.ID, request.Auth)
 		if itemErr != nil {

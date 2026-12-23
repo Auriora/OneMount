@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -361,6 +362,23 @@ func TestIT_FS_DBusFallback_StatusViaXattr(t *testing.T) {
 	})
 }
 
+type statusLogCapture struct {
+	mu     sync.Mutex
+	buffer bytes.Buffer
+}
+
+func (c *statusLogCapture) Write(p []byte) (int, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.buffer.Write(p)
+}
+
+func (c *statusLogCapture) String() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.buffer.String()
+}
+
 // TestIT_FS_DBusFallback_LogMessages verifies appropriate log messages without D-Bus.
 //
 //	Test Case ID    IT-FS-DBUS-FALLBACK-06
@@ -383,7 +401,7 @@ func TestIT_FS_DBusFallback_LogMessages(t *testing.T) {
 	}()
 
 	// Capture logs
-	var logBuffer bytes.Buffer
+	var logBuffer statusLogCapture
 	originalLogger := logging.DefaultLogger
 	logging.DefaultLogger = logging.New(&logBuffer)
 	defer func() {

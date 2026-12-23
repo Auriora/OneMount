@@ -80,7 +80,7 @@ func (u *UploadManager) runSave(f *Filesystem, r *saveRevision, s *UploadSession
 	s.progress = pulse
 	s.checkpoint = func() error { return f.checkpointSave(r, s) }
 
-	if u.auth == nil || !strings.EqualFold(r.Account, u.auth.Account) || u.auth.AccessToken == "" {
+	if u.auth == nil || !strings.EqualFold(r.Account, u.auth.Account) || u.auth.Snapshot().AccessToken == "" {
 		return &graph.SaveError{Status: 401}
 	}
 	if r.Conflict != "" {

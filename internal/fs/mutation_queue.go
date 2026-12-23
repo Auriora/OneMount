@@ -209,6 +209,10 @@ func (f *Filesystem) promoteTempInode(tempID string, remoteItem *graph.DriveItem
 	if tempID == "" || remoteItem == nil || remoteItem.ID == "" {
 		return errors.New("invalid promotion input")
 	}
+	// Serialize the local ID change with unlink and directory refresh.
+	// The remote mkdir has already returned before taking the lock.
+	f.saveMu.Lock()
+	defer f.saveMu.Unlock()
 	inode := f.GetID(tempID)
 	if inode == nil {
 		return errors.New("temporary inode missing")

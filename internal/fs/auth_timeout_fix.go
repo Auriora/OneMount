@@ -46,7 +46,7 @@ func (w *SafeAuthWrapper) IsTokenExpired() bool {
 	if w.auth == nil {
 		return true
 	}
-	expiresAt := time.Unix(w.auth.ExpiresAt, 0)
+	expiresAt := time.Unix(w.auth.Snapshot().ExpiresAt, 0)
 	return time.Now().After(expiresAt)
 }
 
@@ -54,7 +54,7 @@ func (w *SafeAuthWrapper) IsTokenExpired() bool {
 func (w *SafeAuthWrapper) RefreshTokenIfNeeded() error {
 	if !w.IsTokenExpired() {
 		// Check if token expires within the next 5 minutes
-		expiresAt := time.Unix(w.auth.ExpiresAt, 0)
+		expiresAt := time.Unix(w.auth.Snapshot().ExpiresAt, 0)
 		if time.Until(expiresAt) > 5*time.Minute {
 			return nil // Token is still valid for a while
 		}

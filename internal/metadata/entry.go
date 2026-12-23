@@ -48,6 +48,10 @@ type Entry struct {
 	Size          uint64            `json:"size,omitempty"`
 	ETag          string            `json:"etag,omitempty"`
 	CTag          string            `json:"ctag,omitempty"`
+	SHA1Hash      string            `json:"sha1_hash,omitempty"`
+	ParentPath    string            `json:"parent_path,omitempty"`
+	DriveID       string            `json:"drive_id,omitempty"`
+	DriveType     string            `json:"drive_type,omitempty"`
 	ContentHash   string            `json:"content_hash,omitempty"`
 	LastModified  *time.Time        `json:"last_modified,omitempty"`
 	LastHydrated  *time.Time        `json:"last_hydrated,omitempty"`

@@ -3,6 +3,8 @@ package system
 import (
 	"context"
 	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -19,55 +21,11 @@ import (
 // Expected Result: Authentication completes successfully and tokens are stored
 // Requirements: 1.1, 1.2
 func TestSystemST_Auth_01_01_InteractiveAuthentication(t *testing.T) {
-	// Check if auth tokens already exist - skip interactive auth if they do
-	authPath := testutil.AuthTokensPath
-	if _, err := os.Stat(authPath); err == nil {
-		// Tokens exist, verify they work
-		auth, err := graph.LoadAuthTokens(authPath)
-		if err == nil && auth.AccessToken != "" {
-			t.Log("✓ Auth tokens already exist and are valid - skipping interactive authentication")
-			return
-		}
+	// A pre-existing login is not evidence that the interactive flow worked.
+	if IsMockAuthEnabled() || os.Getenv("ONEMOUNT_INTERACTIVE_AUTH") != "1" || os.Getenv("DISPLAY") == "" || os.Getenv("ONEMOUNT_TEST_ACCOUNT") == "" {
+		t.Skip("requires explicit interactive opt-in, a disposable account and a display")
 	}
-
-	// Check if we should use mock authentication
-	if IsMockAuthEnabled() {
-		t.Log("Using mock authentication for headless testing")
-
-		err := SetupMockAuthIfNeeded(authPath)
-		if err != nil {
-			t.Fatalf("Failed to setup mock auth: %v", err)
-		}
-
-		// Load mock auth to verify it works
-		auth, err := graph.LoadAuthTokens(authPath)
-		if err != nil {
-			t.Fatalf("Failed to load mock auth: %v", err)
-		}
-
-		if auth.AccessToken != "mock_access_token_for_testing" {
-			t.Fatalf("Mock auth not properly configured")
-		}
-
-		t.Log("✓ Mock authentication configured successfully")
-		return
-	}
-
-	// Original interactive authentication test
-	// Skip if running in CI or headless environment
-	if os.Getenv("CI") == "true" || os.Getenv("DISPLAY") == "" {
-		t.Skip("Skipping interactive authentication test in headless environment")
-	}
-
-	// Ensure test directories exist
-	if err := os.MkdirAll(testutil.TestSandboxDir, 0755); err != nil {
-		t.Fatalf("Failed to create test directory: %v", err)
-	}
-
-	// Remove existing auth tokens to force fresh authentication
-	if err := os.Remove(authPath); err != nil && !os.IsNotExist(err) {
-		t.Logf("Warning: Could not remove existing auth tokens: %v", err)
-	}
+	authPath := filepath.Join(t.TempDir(), graph.AuthTokensFileName)
 
 	// Attempt interactive authentication
 	t.Log("Starting interactive authentication - this will open a browser window")
@@ -94,8 +52,8 @@ func TestSystemST_Auth_01_01_InteractiveAuthentication(t *testing.T) {
 		t.Error("Token appears to be already expired")
 	}
 
-	if auth.Account == "" {
-		t.Error("Account information is empty")
+	if !strings.EqualFold(auth.Account, os.Getenv("ONEMOUNT_TEST_ACCOUNT")) {
+		t.Fatal("unexpected account")
 	}
 
 	// Verify tokens were saved to file
@@ -106,7 +64,7 @@ func TestSystemST_Auth_01_01_InteractiveAuthentication(t *testing.T) {
 	// Verify we can load the saved tokens
 	loadedAuth, err := graph.LoadAuthTokens(authPath)
 	if err != nil {
-		t.Errorf("Failed to load saved auth tokens: %v", err)
+		t.Fatalf("Failed to load saved auth tokens: %v", err)
 	}
 
 	if loadedAuth.AccessToken != auth.AccessToken {
@@ -124,13 +82,31 @@ func TestSystemST_Auth_01_01_InteractiveAuthentication(t *testing.T) {
 // Expected Result: Tokens are refreshed successfully
 // Requirements: 1.3
 func TestSystemST_Auth_02_01_TokenRefresh(t *testing.T) {
+	if IsMockAuthEnabled() || os.Getenv("ONEMOUNT_LIVE_AUTH") != "1" || os.Getenv("ONEMOUNT_ALLOW_ROTATION") != "1" || os.Getenv("ONEMOUNT_TEST_ACCOUNT") == "" {
+		t.Skip("requires explicit live authentication opt-in and a disposable account")
+	}
 	// Load existing auth tokens
-	authPath := testutil.AuthTokensPath
+	authPath, err := testutil.GetAuthTokenPath()
+	if err != nil {
+		t.Fatal("dedicated test login is missing")
+	}
 	auth, err := graph.LoadAuthTokens(authPath)
 	if err != nil {
-		t.Skipf("Skipping token refresh test - no existing auth tokens: %v", err)
+		t.Fatal("could not load dedicated test login")
 	}
 
+	if !strings.EqualFold(auth.Account, os.Getenv("ONEMOUNT_TEST_ACCOUNT")) {
+		t.Fatal("unexpected account")
+	}
+	// A read-only single-file bind cannot accept an atomic replacement.
+	// Refuse before rotating the remote refresh token.
+	if filepath.Clean(authPath) == "/tmp/auth-tokens/auth_tokens.json" {
+		t.Fatal("renewal requires an isolated writable login directory outside the read-only reference")
+	}
+	user, err := graph.GetUser(auth)
+	if err != nil || !strings.EqualFold(user.UserPrincipalName, auth.Account) {
+		t.Fatal("could not verify disposable login before rotation")
+	}
 	// Store original tokens for comparison
 	originalAccessToken := auth.AccessToken
 	originalExpiresAt := auth.ExpiresAt
@@ -178,13 +154,22 @@ func TestSystemST_Auth_02_01_TokenRefresh(t *testing.T) {
 // Expected Result: API requests succeed and return expected data
 // Requirements: 1.1, 1.4
 func TestSystemST_Auth_03_01_APIConnectivity(t *testing.T) {
+	if IsMockAuthEnabled() || os.Getenv("ONEMOUNT_LIVE_AUTH") != "1" || os.Getenv("ONEMOUNT_TEST_ACCOUNT") == "" {
+		t.Skip("requires explicit live authentication opt-in and a disposable account")
+	}
 	// Load existing auth tokens
-	authPath := testutil.AuthTokensPath
+	authPath, err := testutil.GetAuthTokenPath()
+	if err != nil {
+		t.Fatal("dedicated test login is missing")
+	}
 	auth, err := graph.LoadAuthTokens(authPath)
 	if err != nil {
-		t.Skipf("Skipping API connectivity test - no existing auth tokens: %v", err)
+		t.Fatal("could not load dedicated test login")
 	}
 
+	if !strings.EqualFold(auth.Account, os.Getenv("ONEMOUNT_TEST_ACCOUNT")) {
+		t.Fatal("unexpected account")
+	}
 	// Create Graph provider (client)
 	client := graph.NewProvider(auth)
 
@@ -215,7 +200,7 @@ func TestSystemST_Auth_03_01_APIConnectivity(t *testing.T) {
 		if drive.ID == "" {
 			t.Error("Drive ID is empty")
 		}
-		t.Logf("Connected to drive: %s (ID: %s)", drive.DriveType, drive.ID)
+		t.Log("Connected to test drive")
 	}
 
 	t.Log("API connectivity test completed successfully")

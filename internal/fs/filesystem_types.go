@@ -74,6 +74,7 @@ type Filesystem struct {
 	saveMu             sync.Mutex
 	fuse.RawFileSystem // Implements the base FUSE filesystem interface
 
+	listingMu            sync.Mutex      // serializes cold metadata publication and first node assignment
 	metadata             sync.Map        // In-memory cache of filesystem metadata
 	db                   *bolt.DB        // Persistent database for filesystem state
 	content              *LoopbackCache  // Cache for file contents
@@ -108,10 +109,11 @@ type Filesystem struct {
 	deltaLoopCtx      context.Context    // Context for delta loop cancellation
 	deltaLoopCancel   context.CancelFunc // Function to cancel delta loop context
 
-	sync.RWMutex          // Mutex for filesystem state
-	offline      bool     // Whether the filesystem is in offline mode
-	lastNodeID   uint64   // Last assigned node ID
-	inodes       []string // List of inode IDs
+	sync.RWMutex                   // Mutex for filesystem state
+	offline      bool              // Whether the filesystem is in offline mode
+	lastNodeID   uint64            // Last assigned node ID
+	inodes       []string          // List of inode IDs
+	lookupIDs    map[string]uint64 // Attribute-only kernel lookups, guarded by the filesystem lock
 
 	// Tracks currently open directories
 	opendirsM sync.RWMutex        // Mutex for open directories map

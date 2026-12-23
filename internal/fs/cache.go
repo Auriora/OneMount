@@ -877,10 +877,17 @@ func (f *Filesystem) InsertNodeID(inode *Inode) uint64 {
 		inode.mu.Lock()
 		f.Lock()
 
-		f.lastNodeID++
-		f.inodes = append(f.inodes, inode.DriveItem.ID)
-		nodeID = f.lastNodeID
-		inode.nodeID = nodeID
+		nodeID = inode.nodeID
+		if nodeID == 0 {
+			id := inode.DriveItem.ID
+			nodeID = f.lookupIDs[id]
+			if nodeID == 0 {
+				nodeID = f.allocateNodeIDLocked(id)
+			} else {
+				delete(f.lookupIDs, id)
+			}
+			inode.nodeID = nodeID
+		}
 
 		f.Unlock()
 		inode.mu.Unlock()
@@ -933,6 +940,47 @@ func (f *Filesystem) GetID(id string) *Inode {
 	return result
 }
 
+// residentStatusID only follows resident directory edges. Fall back to
+// normal resolution on a cold edge, virtual overlay or pending rename.
+func (f *Filesystem) residentStatusID(path string) string {
+	if !strings.HasPrefix(path, "/") || path == "/" {
+		return ""
+	}
+	id := f.root
+	for _, part := range strings.Split(strings.Trim(path, "/"), "/") {
+		if part == "" || strings.EqualFold(part, xdgVolumeInfoName) {
+			return ""
+		}
+		parent, ok := f.metadata.Load(id)
+		if !ok {
+			return ""
+		}
+		var hit *Inode
+		for _, childID := range parent.(*Inode).GetChildren() {
+			value, ok := f.metadata.Load(childID)
+			if !ok {
+				continue
+			}
+			child := value.(*Inode)
+			if strings.EqualFold(child.Name(), part) {
+				hit = child
+				break
+			}
+		}
+		if hit == nil {
+			return ""
+		}
+		key := strings.ToLower(part)
+		visible := map[string]*Inode{key: hit}
+		f.overlaySaveNames(id, visible)
+		if visible[key] == nil {
+			return ""
+		}
+		id = visible[key].ID()
+	}
+	return id
+}
+
 // GetIDByPath converts a filesystem path to an inode ID.
 // This method is used by the D-Bus server to look up file status by path.
 //
@@ -944,6 +992,12 @@ func (f *Filesystem) GetID(id string) *Inode {
 //   - Empty string if the path does not exist or an error occurs
 func (f *Filesystem) GetIDByPath(path string) string {
 	methodName, startTime := logging.LogMethodEntry("GetIDByPath", path)
+
+	// A desktop client asks for one status per row. Avoid rebuilding
+	// every sibling from the database on each warm path lookup.
+	if id := f.residentStatusID(path); id != "" {
+		return id
+	}
 
 	// Use GetPath to resolve the path to an inode
 	// We pass nil for auth since this is a local lookup operation
@@ -1134,7 +1188,7 @@ func (f *Filesystem) InsertID(id string, inode *Inode) uint64 {
 	// See docs/guides/developer/concurrency-guidelines.md for lock ordering policy.
 	lockStart := time.Now()
 	parent.mu.Lock()
-	for _, child := range parent.children {
+	for _, child := range parent.childIDsLocked() {
 		if child == id {
 			parent.mu.Unlock()
 			logLockHoldDuration("inode-parent", "InsertID", lockStart)
@@ -1149,6 +1203,7 @@ func (f *Filesystem) InsertID(id string, inode *Inode) uint64 {
 	if childIsDir {
 		parent.subdir++
 	}
+	parent.expandChildrenLocked()
 	parent.children = append(parent.children, id)
 	parent.mu.Unlock()
 	logLockHoldDuration("inode-parent", "InsertID", lockStart)
@@ -1345,10 +1400,7 @@ func (f *Filesystem) DeleteID(id string) {
 		// If this is a directory, recursively delete all its children first
 		if isDir && inode.HasChildren() {
 			// Make a copy of the children slice to avoid concurrent modification issues
-			inode.mu.RLock()
-			childrenCopy := make([]string, len(inode.children))
-			copy(childrenCopy, inode.children)
-			inode.mu.RUnlock()
+			childrenCopy := inode.GetChildren()
 
 			// Delete each child
 			for _, childID := range childrenCopy {
@@ -1366,6 +1418,7 @@ func (f *Filesystem) DeleteID(id string) {
 			lockStart := time.Now()
 			parent.mu.Lock()
 			removed := false
+			parent.expandChildrenLocked()
 			for i, childID := range parent.children {
 				if childID == id {
 					parent.children = append(parent.children[:i], parent.children[i+1:]...)
@@ -1391,8 +1444,9 @@ func (f *Filesystem) DeleteID(id string) {
 		}
 		f.Unlock()
 	}
-	f.metadata.Delete(id)
+	// A cold lookup must see either the resident node or the tombstone.
 	f.markEntryDeleted(id)
+	f.metadata.Delete(id)
 	f.uploads.CancelUpload(id)
 }
 
@@ -1429,6 +1483,9 @@ func (f *Filesystem) loadNodeIndex(nodeID uint64) *Inode {
 
 // GetChild fetches a named child of an item. Wraps GetChildrenID and refreshes stale caches on demand.
 func (f *Filesystem) GetChild(id string, name string, auth *graph.Auth) (*Inode, error) {
+	if child := f.lookupPackedChild(id, name); child != nil {
+		return f.resolveListedChild(child)
+	}
 	findChild := func(children map[string]*Inode) *Inode {
 		for _, child := range children {
 			if strings.EqualFold(child.Name(), name) {
@@ -1440,7 +1497,7 @@ func (f *Filesystem) GetChild(id string, name string, auth *graph.Auth) (*Inode,
 
 	children, err := f.GetChildrenID(id, auth)
 	if child := findChild(children); child != nil {
-		return child, nil
+		return f.resolveListedChild(child)
 	}
 	if err != nil {
 		return nil, err
@@ -1512,12 +1569,7 @@ func (f *Filesystem) getChildrenID(id string, auth *graph.Auth, forceRefresh boo
 	// If item.children is not nil, it means we have the item's children
 	// already and can fetch them directly from the cache
 	if !forceRefresh {
-		var cachedChildIDs []string
-		inode.mu.RLock()
-		if inode.children != nil {
-			cachedChildIDs = append(cachedChildIDs, inode.children...)
-		}
-		inode.mu.RUnlock()
+		cachedChildIDs := inode.GetChildren()
 
 		if cachedChildIDs != nil {
 			// Cache hit - check freshness (Requirement 4.1)
@@ -1534,12 +1586,9 @@ func (f *Filesystem) getChildrenID(id string, auth *graph.Auth, forceRefresh boo
 				// can potentially have out-of-date child metadata if started offline, but since
 				// changes are disallowed while offline, the children will be back in sync after
 				// the first successful delta fetch (which also brings the fs back online)
-				for _, childID := range cachedChildIDs {
-					child := f.GetID(childID)
-					if child == nil {
-						continue
-					}
-					children[strings.ToLower(child.Name())] = child
+				children, readErr := f.listedChildren(cachedChildIDs)
+				if readErr != nil {
+					return nil, readErr
 				}
 
 				if logging.IsDebugEnabled() {
@@ -1588,12 +1637,9 @@ func (f *Filesystem) getChildrenID(id string, auth *graph.Auth, forceRefresh boo
 			go f.refreshChildrenAsync(id, auth)
 
 			// Serve stale data (NEVER return empty when stale cache available)
-			for _, childID := range cachedChildIDs {
-				child := f.GetID(childID)
-				if child == nil {
-					continue
-				}
-				children[strings.ToLower(child.Name())] = child
+			children, readErr := f.listedChildren(cachedChildIDs)
+			if readErr != nil {
+				return nil, readErr
 			}
 
 			if logging.IsDebugEnabled() {
@@ -1818,22 +1864,11 @@ func (f *Filesystem) getChildrenID(id string, auth *graph.Auth, forceRefresh boo
 	}
 
 	materializedChildren := make([]childSnapshot, 0, len(fetched))
-	for i, item := range fetched {
-		if strings.EqualFold(item.Name, xdgVolumeInfoName) {
-			if logging.IsDebugEnabled() {
-				logger.Debug().
-					Str(logging.FieldID, item.ID).
-					Str(logging.FieldPath, pathForLogs).
-					Msg("Skipping remote .xdg-volume-info entry in favor of virtual file")
-			}
-			continue
-		}
-		// we will always have an id after fetching from the server
-		child := f.refreshRemoteChild(item)
-		if child == nil {
-			continue
-		}
-
+	rows, err := f.refreshListing(fetchCtx, fetched)
+	if err != nil {
+		return nil, err
+	}
+	for i, child := range rows {
 		entry := newChildSnapshot(child)
 		materializedChildren = append(materializedChildren, entry)
 
@@ -1860,11 +1895,12 @@ func (f *Filesystem) getChildrenID(id string, auth *graph.Auth, forceRefresh boo
 
 	// Store the path before locking to avoid potential deadlocks
 	processingPath := pathForLogs
+	sort.Slice(materializedChildren, func(i, j int) bool { return materializedChildren[i].lowerName < materializedChildren[j].lowerName })
 
 	lockStart := time.Now()
 	inode.mu.Lock()
 	existingLocal := make([]childSnapshot, 0)
-	for _, childID := range inode.children {
+	for _, childID := range inode.childIDsLocked() {
 		if !isLocalID(childID) && !f.isChildPendingRemote(childID) && !f.protectedSave(childID) {
 			continue
 		}
@@ -1872,6 +1908,7 @@ func (f *Filesystem) getChildrenID(id string, auth *graph.Auth, forceRefresh boo
 			existingLocal = append(existingLocal, newChildSnapshot(child))
 		}
 	}
+	inode.packedIDs = ""
 	inode.children = make([]string, 0, len(materializedChildren)+len(existingLocal)+len(virtualChildren))
 	inode.subdir = 0
 	for _, entry := range materializedChildren {
@@ -1880,7 +1917,12 @@ func (f *Filesystem) getChildrenID(id string, auth *graph.Auth, forceRefresh boo
 			inode.subdir++
 		}
 		children[entry.lowerName] = entry.inode
-		f.clearChildPendingRemote(entry.id)
+		// refreshRemoteChild already persisted an ordinary remote child with
+		// PendingRemote false. Avoid a second synced transaction per child
+		// while holding the parent lock. Only reconcile tracked mutations.
+		if _, pending := f.pendingRemoteChildren.Load(entry.id); pending {
+			f.clearChildPendingRemote(entry.id)
+		}
 	}
 	for _, entry := range existingLocal {
 		if entry.inode == nil {
@@ -1897,6 +1939,9 @@ func (f *Filesystem) getChildrenID(id string, auth *graph.Auth, forceRefresh boo
 	}
 
 	f.appendVirtualChildrenLocked(inode, virtualChildren)
+	if len(existingLocal) == 0 && len(virtualChildren) == 0 {
+		inode.packChildrenLocked()
+	}
 
 	if logging.IsDebugEnabled() {
 		logger.Debug().
@@ -1975,24 +2020,15 @@ func (f *Filesystem) getCachedChildrenSnapshot(id string) map[string]*Inode {
 		return nil
 	}
 
-	var cachedChildIDs []string
-	inode.mu.RLock()
-	if inode.children != nil {
-		cachedChildIDs = append(cachedChildIDs, inode.children...)
-	}
-	inode.mu.RUnlock()
+	cachedChildIDs := inode.GetChildren()
 
 	if cachedChildIDs == nil {
 		return nil
 	}
 
-	children := make(map[string]*Inode, len(cachedChildIDs))
-	for _, childID := range cachedChildIDs {
-		child := f.GetID(childID)
-		if child == nil {
-			continue
-		}
-		children[strings.ToLower(child.Name())] = child
+	children, err := f.listedChildren(cachedChildIDs)
+	if err != nil {
+		return nil
 	}
 	return children
 }
@@ -2110,6 +2146,7 @@ func (f *Filesystem) cacheChildrenFromMap(parentID string, children map[string]*
 	}
 
 	childSnapshots := snapshotChildrenFromMap(children)
+	sort.Slice(childSnapshots, func(i, j int) bool { return childSnapshots[i].lowerName < childSnapshots[j].lowerName })
 	virtualChildren := f.collectVirtualChildSnapshots(parentID)
 	for _, snapshot := range virtualChildren {
 		if snapshot.inode == nil {
@@ -2121,7 +2158,7 @@ func (f *Filesystem) cacheChildrenFromMap(parentID string, children map[string]*
 	lockStart := time.Now()
 	parent.mu.Lock()
 	existingLocal := make([]childSnapshot, 0)
-	for _, childID := range parent.children {
+	for _, childID := range parent.childIDsLocked() {
 		if !isLocalID(childID) && !f.isChildPendingRemote(childID) && !f.protectedSave(childID) {
 			continue
 		}
@@ -2129,6 +2166,7 @@ func (f *Filesystem) cacheChildrenFromMap(parentID string, children map[string]*
 			existingLocal = append(existingLocal, newChildSnapshot(child))
 		}
 	}
+	parent.packedIDs = ""
 	parent.children = make([]string, 0, len(childSnapshots)+len(existingLocal)+len(virtualChildren))
 	parent.subdir = 0
 	for _, snapshot := range childSnapshots {
@@ -2147,6 +2185,9 @@ func (f *Filesystem) cacheChildrenFromMap(parentID string, children map[string]*
 		}
 	}
 	f.appendVirtualChildrenLocked(parent, virtualChildren)
+	if len(existingLocal) == 0 && len(virtualChildren) == 0 {
+		parent.packChildrenLocked()
+	}
 	parent.mu.Unlock()
 	logLockHoldDuration("inode-parent", "cacheChildrenFromMap", lockStart)
 	f.persistMetadataEntry(parentID, parent)
@@ -2161,13 +2202,9 @@ func (f *Filesystem) tryPopulateChildrenFromMetadata(id string) (map[string]*Ino
 	if err != nil || entry == nil || len(entry.Children) == 0 {
 		return nil, false
 	}
-	children := make(map[string]*Inode, len(entry.Children))
-	for _, childID := range entry.Children {
-		child := f.GetID(childID)
-		if child == nil {
-			continue
-		}
-		children[strings.ToLower(child.Name())] = child
+	children, err := f.listedChildren(entry.Children)
+	if err != nil {
+		return nil, false
 	}
 	if len(children) == 0 {
 		return nil, false
@@ -2189,7 +2226,8 @@ func (f *Filesystem) getChildFromMetadataCache(parentID string, lowerName string
 	}
 	if children, ok := f.tryPopulateChildrenFromMetadata(parentID); ok {
 		if child, exists := children[lowerName]; exists {
-			return child
+			node, _ := f.resolveListedChild(child)
+			return node
 		}
 	}
 	return nil
@@ -2352,6 +2390,10 @@ func (f *Filesystem) GetPath(path string, auth *graph.Auth) (*Inode, error) {
 			return nil, err
 		}
 
+		inode, err = f.resolveListedChild(inode)
+		if err != nil {
+			return nil, err
+		}
 		lastID = inode.ID()
 
 		if logging.IsDebugEnabled() {
@@ -2439,6 +2481,7 @@ func (f *Filesystem) MoveID(oldID string, newID string) error {
 		return errors.New("could not move item: parent missing")
 	}
 	parent.mu.Lock()
+	parent.expandChildrenLocked()
 	for i, child := range parent.children {
 		if child == oldID {
 			parent.children[i] = newID
@@ -2453,10 +2496,14 @@ func (f *Filesystem) MoveID(oldID string, newID string) error {
 	inode.DriveItem.ID = newID
 	inode.mu.Unlock()
 
-	// Refresh in-memory indices
-	f.metadata.Delete(oldID)
+	// Keep the old binding alive until its tombstone is visible. A
+	// concurrent cold listing may still hold the previous child ID.
 	f.metadata.Store(newID, inode)
-	f.markEntryDeleted(oldID)
+	if oldID != newID {
+		f.markEntryDeleted(oldID)
+		f.metadata.Delete(oldID)
+	}
+	f.persistMetadataEntry(parent.ID(), parent)
 
 	if nodeID := inode.NodeID(); nodeID != 0 {
 		f.Lock()

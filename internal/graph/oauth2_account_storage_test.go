@@ -194,7 +194,7 @@ func TestFindAuthTokens(t *testing.T) {
 
 				// Create account-based token file
 				os.MkdirAll(filepath.Dir(accountPath), 0700)
-				os.WriteFile(accountPath, []byte(`{"access_token":"test"}`), 0600)
+				os.WriteFile(accountPath, []byte(`{"access_token":"test","account":"user@example.com"}`), 0600)
 
 				return cacheDir, "test-instance", accountEmail
 			},
@@ -210,7 +210,7 @@ func TestFindAuthTokens(t *testing.T) {
 
 				// Create instance-based token file
 				os.MkdirAll(filepath.Dir(instancePath), 0700)
-				os.WriteFile(instancePath, []byte(`{"access_token":"test"}`), 0600)
+				os.WriteFile(instancePath, []byte(`{"access_token":"test","account":"user@example.com"}`), 0600)
 
 				return cacheDir, instance, accountEmail
 			},
@@ -225,7 +225,7 @@ func TestFindAuthTokens(t *testing.T) {
 
 				// Create legacy token file
 				os.MkdirAll(filepath.Dir(legacyPath), 0700)
-				os.WriteFile(legacyPath, []byte(`{"access_token":"test"}`), 0600)
+				os.WriteFile(legacyPath, []byte(`{"access_token":"test","account":"user@example.com"}`), 0600)
 
 				return cacheDir, "test-instance", accountEmail
 			},

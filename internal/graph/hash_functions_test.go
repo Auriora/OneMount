@@ -1,6 +1,7 @@
 package graph
 
 import (
+	"bytes"
 	"strings"
 	"testing"
 
@@ -253,6 +254,12 @@ func TestUT_GR_15_01_QuickXORHash_VariousInputs_ReturnsCorrectHash(t *testing.T)
 		assert.NotEqual("", emptyHash, "QuickXORHash of empty data should not be empty string")
 		// Empty data should produce the zero hash (all zeros base64-encoded)
 		assert.Equal("AAAAAAAAAAAAAAAAAAAAAAAAAAA=", emptyHash, "QuickXORHash of empty data should be zero hash")
+
+		// Fixed binary vector from internal/quickxorhash/quickxorhash_test.go.
+		vector := []byte{0xb5, 0xb4}
+		const expected = "taAFAAAAAAAAAAAAAgAAAAAAAAA="
+		assert.Equal(expected, QuickXORHash(&vector), "binary vector")
+		assert.Equal(expected, QuickXORHashStream(bytes.NewReader(vector)), "stream vector")
 
 		// Test case 2: Small content — verify non-empty and base64 format
 		helloData := []byte("hello world")

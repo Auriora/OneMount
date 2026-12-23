@@ -317,60 +317,26 @@ func initializeFilesystem(ctx context.Context, config *common.Config, mountpoint
 	fs.SetMetadataQueueDefaults(config.MetadataQueue.Workers, config.MetadataQueue.HighPrioritySize, config.MetadataQueue.LowPrioritySize)
 
 	if authOnly {
-		// For auth-only mode, we need to remove existing tokens and re-authenticate
-		// Try to remove tokens from all possible locations
-		authPath := graph.GetAuthTokensPathFromCacheDir(config.CacheDir)
-		if err := os.Remove(authPath); err != nil && !os.IsNotExist(err) {
-			logging.LogError(err, "Failed to remove legacy auth tokens file",
-				logging.FieldOperation, "initializeFilesystem",
-				logging.FieldPath, authPath)
-		}
-
-		instancePath := graph.GetAuthTokensPath(config.CacheDir, instance)
-		if err := os.Remove(instancePath); err != nil && !os.IsNotExist(err) {
-			logging.LogError(err, "Failed to remove instance-based auth tokens file",
-				logging.FieldOperation, "initializeFilesystem",
-				logging.FieldPath, instancePath)
-		}
-
-		// Use account-based storage for new authentication
-		auth, err := graph.AuthenticateWithAccountStorage(context.Background(), config.AuthConfig, config.CacheDir, instance, headless)
+		// Request a fresh login. Preserve existing credentials on cancellation.
+		auth, err := graph.Reauthenticate(ctx, config.AuthConfig, config.CacheDir, instance, headless)
 		if err != nil {
 			logging.LogError(err, "Authentication failed",
 				logging.FieldOperation, "initializeFilesystem")
 			return nil, nil, nil, "", "", errors.Wrap(err, "authentication failed")
 		}
 
-		logging.Info().
-			Str("account", auth.Account).
-			Str("tokenPath", auth.Path).
-			Msg("Authentication successful")
-
-		// Register the mount in the registry
 		userConfigDir, err := os.UserConfigDir()
 		if err != nil {
-			logging.Warn().Err(err).Msg("Failed to get user config directory for registry")
-		} else {
-			registryConfigDir := filepath.Join(userConfigDir, "onemount")
-			registry, err := mountconfig.NewMountsRegistry(registryConfigDir)
-			if err != nil {
-				logging.Warn().Err(err).Msg("Failed to load mounts registry")
-			} else {
-				// Register this mount with its account
-				if err := registry.SetMount(absMountPath, auth.Account, ""); err != nil {
-					logging.Warn().Err(err).
-						Str("mountpoint", absMountPath).
-						Str("account", auth.Account).
-						Msg("Failed to register mount in registry")
-				} else {
-					logging.Info().
-						Str("mountpoint", absMountPath).
-						Str("account", auth.Account).
-						Msg("Mount registered in registry")
-				}
-			}
+			return nil, nil, nil, "", "", errors.Wrap(err, "locate mount registry")
 		}
-
+		registry, err := mountconfig.NewMountsRegistry(filepath.Join(userConfigDir, "onemount"))
+		if err != nil {
+			return nil, nil, nil, "", "", errors.Wrap(err, "load mount registry")
+		}
+		if err := registry.SetMount(absMountPath, auth.Account, ""); err != nil {
+			return nil, nil, nil, "", "", errors.Wrap(err, "register authenticated mount")
+		}
+		logging.Info().Msg("Authentication successful")
 		os.Exit(0)
 	}
 
@@ -479,13 +445,8 @@ func initializeFilesystem(ctx context.Context, config *common.Config, mountpoint
 	}
 
 	// Create mount options
-	mountOptions := &fuse.MountOptions{
-		Name:          "onemount",
-		FsName:        "onemount",
-		DisableXAttrs: false,
-		MaxBackground: 1024,
-		Debug:         debugOn,
-	}
+	mountOptions := fs.NewMountOptions("onemount")
+	mountOptions.Debug = debugOn
 
 	// Only set AllowOther if user_allow_other is enabled in /etc/fuse.conf
 	if common.IsUserAllowOtherEnabled() {

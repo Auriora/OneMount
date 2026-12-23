@@ -2,12 +2,11 @@ package config
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"sync"
 	"time"
-
-	"github.com/auriora/onemount/internal/logging"
 )
 
 // MountConfig represents the configuration for a single mount point
@@ -46,14 +45,8 @@ func NewMountsRegistry(configDir string) (*MountsRegistry, error) {
 		path:   registryPath,
 	}
 
-	// Try to load existing registry
-	if _, err := os.Stat(registryPath); err == nil {
-		if err := registry.load(); err != nil {
-			logging.Warn().
-				Err(err).
-				Str("path", registryPath).
-				Msg("Failed to load mounts registry, starting with empty registry")
-		}
+	if err := registry.load(); err != nil && !os.IsNotExist(err) {
+		return nil, err
 	}
 
 	return registry, nil
@@ -69,7 +62,20 @@ func (r *MountsRegistry) load() error {
 		return err
 	}
 
-	return json.Unmarshal(data, r)
+	var stored MountsRegistry
+	if err := json.Unmarshal(data, &stored); err != nil {
+		return err
+	}
+	if stored.Mounts == nil {
+		return errors.New("missing mounts map")
+	}
+	for _, entry := range stored.Mounts {
+		if entry == nil {
+			return errors.New("missing mount entry")
+		}
+	}
+	r.Mounts = stored.Mounts
+	return nil
 }
 
 // save writes the registry to disk
@@ -80,7 +86,7 @@ func (r *MountsRegistry) save() error {
 		return err
 	}
 
-	return os.WriteFile(r.path, data, 0600)
+	return WritePrivateFile(r.path, data)
 }
 
 // GetAccount returns the account associated with a mount point

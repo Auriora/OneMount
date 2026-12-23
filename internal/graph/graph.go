@@ -20,7 +20,6 @@ import (
 	"github.com/auriora/onemount/internal/errors"
 	"github.com/auriora/onemount/internal/logging"
 	"github.com/auriora/onemount/internal/retry"
-	"github.com/imdario/mergo"
 )
 
 // GraphURL is the API endpoint of Microsoft Graph
@@ -199,39 +198,10 @@ func executeRequest(ctx context.Context, request *http.Request, auth *Auth, logC
 		}
 		return nil, SaveResponseError(response)
 	}
-	// Handle authentication errors
-	if response.StatusCode == 401 {
-		var err graphError
-		if unmarshalErr := json.Unmarshal(body, &err); unmarshalErr != nil {
-			// Add context to error message for better troubleshooting
-			logging.LogErrorAsWarnWithContext(unmarshalErr, logCtx, "Failed to unmarshal error response, using default error message")
-			err.Error.Code = "UnknownError"
-			err.Error.Message = "Failed to parse error response"
-		}
-
-		// Update log context with error details
-		logCtx = logCtx.With("error_code", err.Error.Code).With("error_message", err.Error.Message)
-
-		// Add context to error message for better troubleshooting
-		logging.LogErrorAsWarnWithContext(nil, logCtx, "Authentication token invalid or new app permissions required, forcing reauth before retrying")
-
-		logging.LogDebugWithContext(logCtx, "Starting reauth process")
-		reauth, authErr := newAuth(ctx, auth.AuthConfig, auth.Path, false)
-		if authErr != nil {
-			reauthErr := errors.NewAuthError("reauth failed", authErr)
-			logging.LogErrorWithContext(reauthErr, logCtx, "Reauth failed")
-			return nil, reauthErr
-		}
-		if mergeErr := mergo.Merge(auth, reauth, mergo.WithOverride); mergeErr != nil {
-			mergeAuthErr := errors.Wrap(mergeErr, "failed to merge auth data")
-			logging.LogErrorWithContext(mergeAuthErr, logCtx, "Failed to merge auth data")
-			return nil, mergeAuthErr
-		}
-		request.Header.Set("Authorization", "bearer "+auth.AccessToken)
-		logging.LogDebugWithContext(logCtx, "Reauth process completed")
-
-		// Return an auth error to trigger a retry
-		return nil, errors.NewAuthError("authentication token refreshed, retry needed", nil)
+	// A background request must never launch a sign-in window or
+	// replace the identity bound to a mount. Reconnect via --auth-only.
+	if response.StatusCode == http.StatusUnauthorized {
+		return nil, errors.NewAuthError("authentication required, use --auth-only", nil)
 	}
 
 	// Handle error responses
@@ -302,7 +272,7 @@ func RequestWithContextAndCallback(ctx context.Context, resource string, auth *A
 		return
 	}
 
-	if auth == nil || auth.AccessToken == "" {
+	if auth == nil || auth.Snapshot().AccessToken == "" {
 		// a catch all condition to avoid wiping our auth by accident
 		authErr := errors.NewAuthError("cannot make a request with empty auth", nil)
 		logging.LogErrorWithContext(authErr, logCtx, "Auth was empty and we attempted to make a request with it!")
@@ -319,7 +289,7 @@ func RequestWithContextAndCallback(ctx context.Context, resource string, auth *A
 
 	logging.LogDebugWithContext(logCtx, "Using HTTP client")
 	request, _ := http.NewRequestWithContext(ctx, method, GraphURL+resource, content)
-	request.Header.Add("Authorization", "bearer "+auth.AccessToken)
+	request.Header.Add("Authorization", "bearer "+auth.Snapshot().AccessToken)
 	switch method { // request type-specific code here
 	case "PATCH":
 		request.Header.Add("If-Match", "*")
@@ -589,7 +559,8 @@ func GetUser(auth *Auth) (User, error) {
 
 // GetUserWithContext fetches the current user details from the Graph API with context.
 func GetUserWithContext(ctx context.Context, auth *Auth) (User, error) {
-	resp, err := GetWithContext(ctx, "/me", auth)
+	// Resolve the current login independently of any previous account.
+	resp, err := RequestWithContext(ctx, "/me", auth, "GET", nil)
 	user := User{}
 	if err == nil {
 		err = json.Unmarshal(resp, &user)

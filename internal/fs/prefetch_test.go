@@ -2,8 +2,8 @@ package fs
 
 import (
 	"context"
-	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -142,7 +142,8 @@ func TestUT_FS_Prefetch_ContinuesAfterErrors(t *testing.T) {
 
 		errResource := "/me/drive/items/" + errDir.ID + "/children"
 		mockClient.SetResponseCallback(errResource, func() ([]byte, int, error) {
-			return nil, 0, errors.New("prefetch failure")
+			// A missing directory is a permanent item failure, not a network outage.
+			return []byte(`{"error":{"code":"itemNotFound","message":"removed"}}`), http.StatusNotFound, nil
 		})
 
 		fs.runPrefetch(context.Background())

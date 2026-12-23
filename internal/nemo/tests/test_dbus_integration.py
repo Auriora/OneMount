@@ -330,7 +330,7 @@ class TestDBusIntegrationEndToEnd:
                 'GetFileStatus',
                 'org.onemount.FileStatus'
             )
-            mock_method.assert_called_with(test_path)
+            mock_method.assert_called_with(test_path[len(mock_proc_mounts):])
             mock_file_info.add_emblem.assert_called_once_with("emblem-downloads")
             
             # Verify caching

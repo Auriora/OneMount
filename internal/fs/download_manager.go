@@ -385,7 +385,18 @@ func (dm *DownloadManager) processDownload(id string) {
 	// Download the file content with retry
 	var size uint64
 	var actualHash string
+	var retryAfter time.Time
 	err = retry.Do(ctx, func() error {
+		if delay := time.Until(retryAfter); delay > 0 {
+			timer := time.NewTimer(delay)
+			defer timer.Stop()
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-timer.C:
+			}
+		}
+
 		// Reset the file position before each attempt
 		if _, err := temp.Seek(0, 0); err != nil {
 			return errors.Wrap(err, "failed to reset file position")
@@ -400,6 +411,18 @@ func (dm *DownloadManager) processDownload(id string) {
 		var downloadErr error
 		size, downloadErr = graph.StreamItem(ctx, id, dm.auth, temp, expected)
 		if downloadErr != nil {
+			// Streaming does not replay a partially consumed response. Let
+			// this loop truncate the staging file and issue a fresh request.
+			var response *graph.SaveError
+			if errors.As(downloadErr, &response) {
+				retryAfter = time.Now().Add(response.Delay)
+				if response.Status == 429 {
+					return errors.NewResourceBusyError("download throttled", downloadErr)
+				}
+				if response.Status >= 500 && response.Status < 600 {
+					return errors.NewOperationError("download server failure", downloadErr)
+				}
+			}
 			return errors.Wrap(downloadErr, "failed to download file content")
 		}
 

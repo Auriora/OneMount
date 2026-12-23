@@ -102,7 +102,7 @@ func (f *Filesystem) getEstimatedFileCount() uint64 {
 // the "metadata fetch" operations.
 
 func (f *Filesystem) GetAttr(_ <-chan struct{}, in *fuse.GetAttrIn, out *fuse.AttrOut) fuse.Status {
-	inode := f.GetNodeID(in.NodeId)
+	inode := f.attributeNode(in.NodeId)
 	if inode == nil {
 		return fuse.ENOENT
 	}

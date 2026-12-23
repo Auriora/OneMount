@@ -89,8 +89,8 @@ func ValidateAuthWithTimeout(ctx context.Context, auth *graph.Auth, config *Init
 		logging.Debug().Msg("Validating authentication tokens")
 
 		// Check if token is expired first (this is fast)
-		if auth.ExpiresAt > 0 {
-			expiresAt := time.Unix(auth.ExpiresAt, 0)
+		if auth.Snapshot().ExpiresAt > 0 {
+			expiresAt := time.Unix(auth.Snapshot().ExpiresAt, 0)
 			if time.Now().After(expiresAt) {
 				logging.Debug().Time("expiresAt", expiresAt).Msg("Token is expired")
 				resultChan <- fmt.Errorf("authentication token expired at %v", expiresAt)

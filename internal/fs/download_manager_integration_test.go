@@ -3,7 +3,9 @@ package fs
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/stretchr/testify/require"
 	"net/http"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -167,19 +169,11 @@ func TestIT_FS_08_01_DownloadManager_SingleFileDownload(t *testing.T) {
 		assert.Equal(uint64(len(testFileContent)), inodeSize, "Inode size should match downloaded content size")
 		t.Logf("Inode size verification passed: size=%d bytes", inodeSize)
 
-		// Additional verification: Check that the download session was cleaned up
-		t.Logf("Additional verification: Checking session cleanup...")
-		// The session should be cleaned up after status check, so another status check should return NotFoundError
-		time.Sleep(100 * time.Millisecond) // Give cleanup goroutine time to run
-		_, err = fs.downloads.GetDownloadStatus(fileID)
-		// We expect either NotFoundError (session cleaned up) or completed status (cleanup pending)
-		// Both are acceptable outcomes
-		if err != nil {
-			t.Logf("Session cleanup verification: session was cleaned up (NotFoundError)")
-		} else {
-			t.Logf("Session cleanup verification: session still exists (cleanup pending)")
-		}
-
+		require.Eventually(t, func() bool {
+			fs.downloads.mutex.RLock()
+			defer fs.downloads.mutex.RUnlock()
+			return fs.downloads.sessions[fileID] == nil
+		}, time.Second, time.Millisecond, "completed session should be released")
 		t.Logf("✅ Single file download integration test completed successfully")
 	})
 }
@@ -366,6 +360,14 @@ func TestIT_FS_08_03_DownloadManager_ConcurrentDownloads(t *testing.T) {
 
 		// Create multiple test files
 		numFiles := 5
+		started := make(chan struct{}, numFiles)
+		release := make(chan struct{})
+		defer func() {
+			if release != nil {
+				close(release)
+			}
+		}()
+		gate := release
 		fileIDs := make([]string, numFiles)
 		fileContents := make([]string, numFiles)
 
@@ -408,7 +410,11 @@ func TestIT_FS_08_03_DownloadManager_ConcurrentDownloads(t *testing.T) {
 			mockClient.AddMockResponse("/me/drive/items/"+fileID, fileItemJSON, http.StatusOK, nil)
 
 			// Mock the content download response
-			mockClient.AddMockResponse("/me/drive/items/"+fileID+"/content", fileBytes, http.StatusOK, nil)
+			mockClient.SetResponseCallback("/me/drive/items/"+fileID+"/content", func() ([]byte, int, error) {
+				started <- struct{}{}
+				<-gate
+				return fileBytes, http.StatusOK, nil
+			})
 
 			t.Logf("Created test file %d: '%s' with ID '%s'", i+1, fileName, fileID)
 		}
@@ -424,20 +430,16 @@ func TestIT_FS_08_03_DownloadManager_ConcurrentDownloads(t *testing.T) {
 			t.Logf("Queued file %d: %s", i+1, fileID)
 		}
 
-		// Step 3: Verify downloads proceed concurrently
-		t.Logf("Step 3: Monitoring concurrent downloads...")
-
-		// Check that multiple downloads are in progress
-		time.Sleep(50 * time.Millisecond) // Give downloads time to start
-
-		inProgressCount := 0
-		for _, fileID := range fileIDs {
-			status, err := fs.downloads.GetDownloadStatus(fileID)
-			if err == nil && (status == downloadQueued || status == downloadStarted) {
-				inProgressCount++
+		// Observe two simultaneous reads before releasing either response.
+		for i := 0; i < 2; i++ {
+			select {
+			case <-started:
+			case <-time.After(2 * time.Second):
+				t.Fatal("downloads failed to overlap")
 			}
 		}
-		t.Logf("Downloads in progress or queued: %d/%d", inProgressCount, numFiles)
+		close(release)
+		release = nil
 
 		// Step 4: Wait for all downloads to complete
 		t.Logf("Step 4: Waiting for all downloads to complete...")
@@ -612,11 +614,14 @@ func TestIT_FS_08_04_DownloadManager_DownloadFailureAndRetry(t *testing.T) {
 		// Step 2: Configure mock to fail first attempts
 		t.Logf("Step 2: Configuring mock to fail initial download attempts...")
 
-		// Add a failing response first (will be consumed on first attempt)
-		mockClient.AddMockResponse("/me/drive/items/"+fileID+"/content", nil, http.StatusServiceUnavailable, fmt.Errorf("simulated network error"))
-
-		// Add a successful response for retry (will be consumed on retry)
-		mockClient.AddMockResponse("/me/drive/items/"+fileID+"/content", testFileBytes, http.StatusOK, nil)
+		// Adding a second static response overwrites the first one.
+		var attempts atomic.Int32
+		mockClient.SetResponseCallback("/me/drive/items/"+fileID+"/content", func() ([]byte, int, error) {
+			if attempts.Add(1) == 1 {
+				return nil, http.StatusServiceUnavailable, nil
+			}
+			return testFileBytes, http.StatusOK, nil
+		})
 
 		// Step 3: Queue file for download
 		t.Logf("Step 3: Queuing file for download...")
@@ -629,7 +634,8 @@ func TestIT_FS_08_04_DownloadManager_DownloadFailureAndRetry(t *testing.T) {
 		startTime := time.Now()
 
 		err = fs.downloads.WaitForDownload(fileID)
-		assert.NoError(err, "Download should eventually succeed after retry")
+		require.NoError(t, err, "download should retry a transient 503")
+		require.EqualValues(t, 2, attempts.Load())
 
 		downloadDuration := time.Since(startTime)
 		t.Logf("Download completed after retries in %v", downloadDuration)
@@ -742,7 +748,19 @@ func TestIT_FS_08_05_DownloadManager_DownloadStatusTracking(t *testing.T) {
 		mockClient.AddMockResponse("/me/drive/items/"+fileID, fileItemJSON, http.StatusOK, nil)
 
 		// Mock the content download response
-		mockClient.AddMockResponse("/me/drive/items/"+fileID+"/content", testFileBytes, http.StatusOK, nil)
+		started := make(chan struct{}, 1)
+		gate := make(chan struct{})
+		released := false
+		defer func() {
+			if !released {
+				close(gate)
+			}
+		}()
+		mockClient.SetResponseCallback("/me/drive/items/"+fileID+"/content", func() ([]byte, int, error) {
+			started <- struct{}{}
+			<-gate
+			return testFileBytes, http.StatusOK, nil
+		})
 
 		t.Logf("Step 1: Created test file '%s' with ID '%s'", testFileName, fileID)
 
@@ -766,12 +784,14 @@ func TestIT_FS_08_05_DownloadManager_DownloadStatusTracking(t *testing.T) {
 		queuedStatus := fs.GetFileStatus(fileID)
 		t.Logf("Status after queuing: %s", queuedStatus.Status.String())
 
-		// Give download time to start
-		time.Sleep(50 * time.Millisecond)
-
-		// Check status during download
-		downloadingStatus := fs.GetFileStatus(fileID)
-		t.Logf("Status during download: %s", downloadingStatus.Status.String())
+		select {
+		case <-started:
+		case <-time.After(2 * time.Second):
+			t.Fatal("no content request")
+		}
+		require.Equal(t, StatusDownloading, fs.GetFileStatus(fileID).Status)
+		close(gate)
+		released = true
 
 		// Wait for download to complete
 		err = fs.downloads.WaitForDownload(fileID)

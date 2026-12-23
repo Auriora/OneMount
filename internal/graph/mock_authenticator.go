@@ -2,6 +2,7 @@ package graph
 
 import (
 	"context"
+	"time"
 )
 
 // MockAuthenticator implements Authenticator interface for mock authentication
@@ -11,10 +12,8 @@ type MockAuthenticator struct {
 
 // NewMockAuthenticator creates a new MockAuthenticator
 func NewMockAuthenticator() *MockAuthenticator {
-	mockClient := NewMockGraphClient()
-	return &MockAuthenticator{
-		auth: &mockClient.Auth,
-	}
+	// Authentication fixtures must not replace the process HTTP transport.
+	return &MockAuthenticator{auth: &Auth{AccessToken: "mock-access-token", RefreshToken: "mock-refresh-token", ExpiresAt: time.Now().Add(time.Hour).Unix(), Account: "mock@example.com"}}
 }
 
 // Authenticate performs mock authentication and returns Auth information

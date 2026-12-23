@@ -51,6 +51,9 @@ class MenuItem:
             cb(self)
 class FileInfo:
     @staticmethod
+    def lookup(location):
+        return FileInfo()
+    @staticmethod
     def invalidate_extension_info(location):
         pass
 class OperationResult:

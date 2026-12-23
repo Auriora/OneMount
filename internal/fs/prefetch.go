@@ -39,7 +39,11 @@ func (f *Filesystem) StartPrefetch() {
 	go func() {
 		defer f.Wg.Done()
 		defer f.prefetchActive.Store(false)
-		f.runPrefetch(context.Background())
+		ctx := f.ctx
+		if ctx == nil {
+			ctx = context.Background()
+		}
+		f.runPrefetch(ctx)
 	}()
 }
 
@@ -64,6 +68,9 @@ func (f *Filesystem) runPrefetch(ctx context.Context) {
 		nextBatch := make([]prefetchQueueItem, 0)
 
 		for len(queue) > 0 {
+			if ctx.Err() != nil {
+				return
+			}
 			item := queue[0]
 			queue = queue[1:]
 
@@ -133,6 +140,10 @@ func (f *Filesystem) prefetchDirectory(ctx context.Context, dirID string, depth 
 
 	// Prefetch is metadata-only and must never download file contents.
 	items, err := f.fetchPrefetchChildren(ctx, dirID, f.auth)
+	var rows []*Inode
+	if err == nil {
+		rows, err = f.refreshListing(ctx, items)
+	}
 	if err != nil {
 		f.transitionItemState(dirID, metadata.ItemStateError,
 			metadata.WithHydrationEvent(),
@@ -150,18 +161,7 @@ func (f *Filesystem) prefetchDirectory(ctx context.Context, dirID string, depth 
 	children := make(map[string]*Inode, len(items))
 	subdirs := make([]string, 0, len(items))
 
-	for _, item := range items {
-		if item == nil {
-			continue
-		}
-		if strings.EqualFold(item.Name, xdgVolumeInfoName) {
-			continue
-		}
-		child := f.refreshRemoteChild(item)
-		if child == nil {
-			continue
-		}
-
+	for _, child := range rows {
 		lowerName := strings.ToLower(child.Name())
 		children[lowerName] = child
 		if child.IsDir() {
@@ -219,11 +219,11 @@ func (f *Filesystem) fetchPrefetchChildren(ctx context.Context, dirID string, au
 			}{items: items, err: reqErr}
 		})
 		if reqErr != nil {
-			items, err := graph.GetItemChildren(dirID, auth)
+			items, err := graph.GetItemChildrenContext(fetchCtx, dirID, auth)
 			return items, err
 		}
 	} else {
-		items, err := graph.GetItemChildren(dirID, auth)
+		items, err := graph.GetItemChildrenContext(fetchCtx, dirID, auth)
 		return items, err
 	}
 
@@ -231,7 +231,7 @@ func (f *Filesystem) fetchPrefetchChildren(ctx context.Context, dirID string, au
 	case result := <-resultChan:
 		return result.items, result.err
 	case <-fetchCtx.Done():
-		return nil, context.DeadlineExceeded
+		return nil, fetchCtx.Err()
 	}
 }
 
@@ -290,16 +290,9 @@ func (f *Filesystem) populateRootChildrenFromMetadata() bool {
 	if err != nil || len(entry.Children) == 0 {
 		return false
 	}
-	children := make(map[string]*Inode, len(entry.Children))
-	for _, childID := range entry.Children {
-		if childID == "" {
-			continue
-		}
-		child := f.ensureInodeFromMetadataStore(childID)
-		if child == nil {
-			continue
-		}
-		children[strings.ToLower(child.Name())] = child
+	children, err := f.listedChildren(entry.Children)
+	if err != nil {
+		return false
 	}
 	if len(children) == 0 {
 		return false

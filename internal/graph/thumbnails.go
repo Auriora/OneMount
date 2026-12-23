@@ -75,7 +75,7 @@ func GetThumbnailContentWithContext(ctx context.Context, itemID string, size str
 	}
 
 	// Add authorization header
-	req.Header.Add("Authorization", "Bearer "+auth.AccessToken)
+	req.Header.Add("Authorization", "Bearer "+auth.Snapshot().AccessToken)
 
 	// Send the request
 	client := getHTTPClient()
@@ -113,7 +113,7 @@ func downloadThumbnail(ctx context.Context, url string, auth *Auth) ([]byte, err
 	}
 
 	// Add authorization header
-	req.Header.Add("Authorization", "Bearer "+auth.AccessToken)
+	req.Header.Add("Authorization", "Bearer "+auth.Snapshot().AccessToken)
 
 	// Send the request
 	client := getHTTPClient()
@@ -159,7 +159,7 @@ func GetThumbnailContentStreamWithContext(ctx context.Context, itemID string, si
 	}
 
 	// Add authorization header
-	req.Header.Add("Authorization", "Bearer "+auth.AccessToken)
+	req.Header.Add("Authorization", "Bearer "+auth.Snapshot().AccessToken)
 
 	// Send the request
 	client := getHTTPClient()

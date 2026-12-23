@@ -99,27 +99,52 @@ func (s *BoltStore) Get(_ context.Context, id string) (*Entry, error) {
 }
 
 // Save validates and writes the entry to the bucket.
-func (s *BoltStore) Save(_ context.Context, entry *Entry) error {
-	if entry == nil {
-		return fmt.Errorf("metadata: entry is nil")
+func (s *BoltStore) Save(ctx context.Context, entry *Entry) error {
+	return s.SaveBatch(ctx, []*Entry{entry})
+}
+
+// SaveBatch publishes one bounded group of directory entries in a single
+// transaction. Prepare values before taking the database writer lock.
+func (s *BoltStore) SaveBatch(ctx context.Context, entries []*Entry) error {
+	// Legacy metadata callers pass nil for an uncancellable save.
+	if ctx == nil {
+		ctx = context.Background()
 	}
-	if entry.CreatedAt.IsZero() {
-		entry.CreatedAt = s.clock.Now()
+	if len(entries) == 0 {
+		return nil
 	}
-	entry.UpdatedAt = s.clock.Now()
-	if err := entry.Validate(); err != nil {
-		return err
-	}
-	data, err := json.Marshal(entry)
-	if err != nil {
-		return err
+	values := make([][]byte, len(entries))
+	for i, entry := range entries {
+		if entry == nil {
+			return fmt.Errorf("metadata: entry is nil")
+		}
+		if entry.CreatedAt.IsZero() {
+			entry.CreatedAt = s.clock.Now()
+		}
+		entry.UpdatedAt = s.clock.Now()
+		if err := entry.Validate(); err != nil {
+			return err
+		}
+		data, err := json.Marshal(entry)
+		if err != nil {
+			return err
+		}
+		values[i] = data
 	}
 	return s.db.Update(func(tx *bolt.Tx) error {
 		b := tx.Bucket(s.bucket)
 		if b == nil {
 			return fmt.Errorf("metadata: bucket %q missing", string(s.bucket))
 		}
-		return b.Put([]byte(entry.ID), data)
+		for i, entry := range entries {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if err := b.Put([]byte(entry.ID), values[i]); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 }
 

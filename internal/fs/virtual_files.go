@@ -24,6 +24,7 @@ func (f *Filesystem) registerVirtualFileInternal(inode *Inode) {
 		}
 		if parent != nil {
 			parent.mu.Lock()
+			parent.expandChildrenLocked()
 			alreadyPresent := false
 			for _, childID := range parent.children {
 				if childID == inode.ID() {

@@ -19,17 +19,21 @@ The extension shows the following status indicators:
 - **Error** (emblem-error): There was an error synchronizing the file
 - **Conflict** (emblem-warning): There is a conflict between local and remote versions
 
+## Mount and service discovery
+
+Nemo supplies a local path. For a single mount the extension sends the path inside the mount to D-Bus and maps signals back to the local path. With multiple mounts it reads the file status xattr on each mount because the discovery file identifies just one service. A later file update retries discovery when the service starts late. See the [isolated desktop check](../../docs/4-testing/release-readiness.md#nemo-desktop-rehearsal).
+
 ## Installation
 
 1. Make sure you have the required dependencies:
    ```
-   sudo apt install python3-nemo python3-gi
+   sudo apt install nemo-python python3-gi python3-dbus
    ```
 
 2. Copy the extension to the Nemo extensions directory:
    ```
    mkdir -p ~/.local/share/nemo-python/extensions/
-   cp nemo-onemount.py ~/.local/share/nemo-python/extensions/
+   cp internal/nemo/src/nemo-onemount.py ~/.local/share/nemo-python/extensions/
    chmod +x ~/.local/share/nemo-python/extensions/nemo-onemount.py
    ```
 
@@ -57,7 +61,7 @@ If the extension doesn't work:
 
 3. Make sure you have the required dependencies installed:
    ```
-   sudo apt install python3-nemo python3-gi
+   sudo apt install nemo-python python3-gi python3-dbus
    ```
 
 4. Check if OneMount is properly mounted:
