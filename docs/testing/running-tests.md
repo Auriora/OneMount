@@ -28,6 +28,7 @@ This guide provides comprehensive instructions for running tests in the OneMount
    ```
 3. **Authentication configured** (for integration/system tests):
    ```bash
+   export ONEMOUNT_TEST_ACCOUNT="disposable@example.com"
    ./scripts/setup-auth-reference.sh
    ```
 
@@ -218,7 +219,7 @@ docker compose -f docker/compose/docker-compose.test.yml run --rm \
 
 ### System Tests
 
-The wrapper targets `internal/fs`. Confirm that your selected test is in that package. System tests outside it need wrapper support before execution under this protocol. Record the test name and result. A successful command with no matching tests is inconclusive.
+The wrapper defaults to `./internal/fs` and also accepts `TEST_PACKAGE=./internal/graph`. Check the log for failures and skips.
 
 ## Test Requirements
 

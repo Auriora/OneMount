@@ -8,17 +8,18 @@ This document describes the test environment setup for OneMount, including Docke
 
 ### Reference-based authentication
 
-Use a separate test account and a disposable mount. The [authentication helper](../../scripts/setup-auth-reference.sh) chooses a candidate from legacy locations using size and modification time. It does not validate account ownership and its one-level glob misses `accounts/<hash>/auth_tokens.json`. Check [token lookup](../guides/developer/authentication-token-paths-v2.md) before relying on automatic discovery.
+Use a separate test account and a disposable mount. The [authentication helper](../../scripts/setup-auth-reference.sh) requires Python 3 and the expected account email. It checks [nested account and legacy paths](../guides/developer/authentication-token-paths-v2.md) and rejects missing, ambiguous or expired credentials. Replace the example address with your disposable account.
 
 On an isolated test host with the intended credentials available, generate the local reference:
 
 ```bash
+export ONEMOUNT_TEST_ACCOUNT="disposable@example.com"
 ./scripts/setup-auth-reference.sh
 ```
 
 ### Token Validation
 
-Check the generated `docker/compose/docker-compose.auth.yml` privately. Confirm the host source directory belongs to the disposable test account, the mount is read-only and the container path matches `ONEMOUNT_AUTH_PATH`. Stop if discovery selected a personal account or cannot locate the test credentials. Never commit credentials or paste the generated file into issue reports.
+Check the generated `docker/compose/docker-compose.auth.yml` privately. Confirm the host source file belongs to the disposable test account, the mount is read-only and the container path matches `ONEMOUNT_AUTH_PATH`. Stop if discovery selected a personal account or cannot locate the test credentials. Never commit credentials or paste the generated file into issue reports.
 
 ### Token Refresh
 
@@ -137,7 +138,7 @@ Test artifacts are stored in `test-artifacts/` directory:
 
 ### Authentication Reference Issues
 
-Check [token validation](#token-validation) and confirm that the account is authorized. An existing override does not establish that the credential is valid. If only account-based storage exists, review the discovery limitation above before regenerating the override.
+Check [token validation](#token-validation) and confirm that the account is authorized. An existing override does not establish that the credential is valid. If more than one file matches, pass the intended path as the only argument to the helper. Stop after any setup error. An older override may still exist.
 
 ### Docker Issues
 

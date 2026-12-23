@@ -3,7 +3,7 @@
 # Simple timeout wrapper for hanging tests
 # Usage: ./scripts/timeout-test-wrapper.sh <test-pattern> <timeout-seconds>
 
-set -e
+set -eo pipefail
 
 TEST_PATTERN="${1:-TestIT_FS_ETag_01_CacheValidationWithIfNoneMatch_Fixed}"
 TIMEOUT_SECONDS="${2:-60}"
@@ -21,57 +21,27 @@ echo ""
 mkdir -p "$DEBUG_DIR"
 rm -f "$LOG_FILE"
 
-# Function to kill container by pattern
-kill_test_containers() {
-    echo "🔪 Killing any running test containers..."
-    
-    # Find and kill containers with test runner pattern
-    local containers=$(docker ps -q --filter "name=test-runner" 2>/dev/null || true)
-    if [[ -n "$containers" ]]; then
-        echo "   Found containers: $containers"
-        docker kill $containers 2>/dev/null || true
-        docker rm $containers 2>/dev/null || true
-    fi
-    
-    # Also kill by image pattern
-    containers=$(docker ps -q --filter "ancestor=onemount-test-runner" 2>/dev/null || true)
-    if [[ -n "$containers" ]]; then
-        echo "   Found containers by image: $containers"
-        docker kill $containers 2>/dev/null || true
-        docker rm $containers 2>/dev/null || true
-    fi
-}
-
-# Cleanup function
+# Restrict cleanup to the container started by this invocation.
+container="onemount-wrapper-$$"
 cleanup() {
-    echo ""
-    echo "🧹 Cleaning up..."
-    kill_test_containers
-    
-    # Kill any background processes
-    jobs -p | xargs -r kill 2>/dev/null || true
+    docker rm -f "$container" >/dev/null 2>&1 || true
 }
+trap cleanup EXIT
+trap 'exit 130' INT TERM
 
-# Set trap for cleanup
-trap cleanup EXIT INT TERM
+package=${TEST_PACKAGE:-./internal/fs}
+case "$package" in
+    ./internal/fs|./internal/graph) ;;
+    *) echo "Unsupported test package: $package" >&2; exit 2 ;;
+esac
+compose=(-f docker/compose/docker-compose.test.yml)
+if [[ -f docker/compose/docker-compose.auth.yml ]]; then
+    compose+=(-f docker/compose/docker-compose.auth.yml)
+fi
 
-echo "🧪 Starting test with hard timeout..."
-
-# Start the test in background
-docker compose -f docker/compose/docker-compose.test.yml \
-    $(test -f docker/compose/docker-compose.auth.yml && echo "-f docker/compose/docker-compose.auth.yml") \
-    run --rm test-runner \
-    bash -c "
-        echo 'Test started at: \$(date)'
-        echo 'Running: go test -v -run $TEST_PATTERN ./internal/fs -timeout $((TIMEOUT_SECONDS - 10))s'
-        echo ''
-        
-        # Run test with slightly shorter timeout than wrapper
-        go test -v -run '$TEST_PATTERN' ./internal/fs -timeout $((TIMEOUT_SECONDS - 10))s 2>&1
-        
-        echo ''
-        echo 'Test completed at: \$(date)'
-    " 2>&1 | tee "$LOG_FILE" &
+docker compose "${compose[@]}" run --rm --name "$container" test-runner \
+    bash -c 'exec go test -count=1 -v -run "$1" "$2" -timeout "$3"' \
+    wrapper "$TEST_PATTERN" "$package" "$((TIMEOUT_SECONDS - 10))s" 2>&1 | tee "$LOG_FILE" &
 
 # Get the background job PID
 TEST_JOB_PID=$!
@@ -134,8 +104,12 @@ while kill -0 $TEST_JOB_PID 2>/dev/null; do
 done
 
 # Wait for the job to complete and get exit code
-wait $TEST_JOB_PID 2>/dev/null
-exit_code=$?
+exit_code=0
+wait "$TEST_JOB_PID" 2>/dev/null || exit_code=$?
+if [[ "$exit_code" == 0 ]] && ! grep -q '^=== RUN ' "$LOG_FILE"; then
+    echo "No matching tests ran" >&2
+    exit_code=1
+fi
 
 current_time=$(date +%s)
 total_elapsed=$((current_time - start_time))

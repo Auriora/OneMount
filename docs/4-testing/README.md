@@ -24,7 +24,7 @@ Integration and system tests require [the timeout wrapper](../../scripts/timeout
 ./scripts/timeout-test-wrapper.sh "TestIT_FS_ETag_01_CacheValidationWithTimeoutFix" 60
 ```
 
-For authenticated runs first confirm that `docker/compose/docker-compose.auth.yml` exists and refers to the intended account. The wrapper adds `-f docker/compose/docker-compose.auth.yml` when present. Its current selector runs only `./internal/fs`. Other package suites need wrapper support before execution under this protocol. Verify a matching test ran in the log. Isolate other test-runner containers because the wrapper cleans up matching containers.
+For authenticated runs confirm that `docker/compose/docker-compose.auth.yml` refers to the intended account. The wrapper adds `-f docker/compose/docker-compose.auth.yml` when present. It defaults to `./internal/fs`. Use `TEST_PACKAGE=./internal/graph ./scripts/timeout-test-wrapper.sh "^TestIT_AUTH_09_" 60` for the migration fixtures. The wrapper fails on empty selections and cleans up its own container.
 
 ## Documentation Structure
 

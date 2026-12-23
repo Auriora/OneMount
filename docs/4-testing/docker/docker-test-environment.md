@@ -343,7 +343,7 @@ echo "GROUP_ID=$(id -g)" >> docker/compose/.env
 
 #### 3. Auth Token Issues
 
-Check the [authentication reference](../TEST_SETUP.md#authentication-reference-system). The current workflow mounts a directory instead of copying credentials into the artifacts directory.
+Check the [authentication reference](../TEST_SETUP.md#authentication-reference-system). The current workflow mounts one credential file read-only.
 
 #### 4. Build Failures
 
