@@ -49,6 +49,7 @@ func TestIT_FS_QualificationEditor(t *testing.T) {
 				go server.Serve()
 				defer func() { require.NoError(t, server.Unmount()) }()
 				require.NoError(t, server.WaitMount())
+				profile := startHostProfile(t, f, env, mount)
 				private := t.TempDir()
 				adapter := filepath.Join(private, "fixture")
 				require.NoError(t, os.WriteFile(adapter, []byte(`#!/bin/bash
@@ -88,6 +89,9 @@ esac
 				command.Dir = "../../scripts/qualification"
 				var output bytes.Buffer
 				command.Stderr = &output
+				if profile != nil {
+					profile.begin(t)
+				}
 				require.NoError(t, command.Start())
 				done := make(chan error, 1)
 				go func() { done <- command.Wait() }()
@@ -103,6 +107,9 @@ esac
 						events, _ := os.ReadFile(filepath.Join(private, "run", "events.jsonl"))
 						require.NoError(t, err, "%s %s", output.String(), events)
 						require.True(t, published)
+						if profile != nil {
+							profile.finish(t)
+						}
 						require.Contains(t, string(events), `"event":"complete"`)
 						require.Contains(t, string(events), `"event":"heartbeat"`)
 						require.Contains(t, string(events), `"event":"ack"`)
@@ -122,6 +129,9 @@ esac
 						data, err := os.ReadFile(filepath.Join(f.saveDir(), head.Snapshot))
 						require.NoError(t, err)
 						require.True(t, containsOfficeEdit(t, data, ext, "OMfixture"))
+						if profile != nil {
+							profile.drain(t)
+						}
 						graph.SetHTTPClient(&http.Client{Transport: remote})
 						f.Lock()
 						f.offline = false

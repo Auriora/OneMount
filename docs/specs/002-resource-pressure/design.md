@@ -41,7 +41,7 @@ Profiling may start independently. T005.3 requires Specs 000 and 001 and reviewe
 | CP-002 | Serialize reservations and report capacity warnings. Inject real short writes and sync failures on a constrained test volume. | T002 |
 | CP-003 | Use separate container limits and capture sanitized OOM events, exit reason, restart count and edit markers. | T003 |
 | CP-004 | Replace detached retries with bounded admission and ensure cancellation releases locks, credits and worker ownership. | T004 |
-| CP-005 | Repeat editor saves, auth expiry, concurrent edits, throttling, abrupt exits and restarts. Check conditional replacement and independent conflict readback per account type. Stop qualification on first mismatch and preserve evidence. | T005.1, T005.2, T005.6, T005.7, T005.3, T005.8, T005.4, T005.5 |
+| CP-005 | Repeat editor saves, auth expiry, concurrent edits, throttling, abrupt exits and restarts. Check conditional replacement and independent conflict readback per account type. Stop qualification on first mismatch and preserve evidence. | T005.1, T005.2, T005.9, T005.10, T005.6, T005.7, T005.3, T005.8, T005.4, T005.5 |
 
 ## Qualification sequence
 
@@ -61,4 +61,4 @@ Follow the [Docker test protocol](../../guides/ai-agent/AGENT-RULE-Testing-Conve
 
 ## Open Questions
 
-**D001** — The [local comparison](../../updates/2026-12-23-resource-pressure.md) used 32 and 64 MiB per mount at 100 ms intervals. The provisional default is 64 MiB per mount, with 128 MiB per process, a 64 MiB disk reserve and two mutation workers. The larger share allowed all four streams to overlap. Freeze the acceptable post-drain RSS range and sampling interval for each supported host before the live run. Short race-enabled runs cannot establish steady-state RSS.
+**D001** — The [desktop profile](../../updates/2026-12-23-host-calibration.md) covers mounted editing and three load and drain cycles per format and swap setting. The [proposed limits](../../4-testing/resource-pressure-qualification.md#host-calibration) apply to this desktop class only. The runner checks idle, absolute post-drain and relative growth limits independently. Retain 64 MiB per mount, 128 MiB per process, a 64 MiB disk reserve and two mutation workers. T005.2 establishes the isolated baseline. T005.9 measures the proposed CLI locally. T005.10 records the D001 decision against that evidence before T005.3. Recheck the limits on the frozen candidate and repeat calibration for additional host classes.

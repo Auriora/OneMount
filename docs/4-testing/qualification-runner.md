@@ -39,7 +39,7 @@ Create a private JSON manifest. The fields below are required. Freeze the exact 
 | adapter, alert | Absolute paths to trusted site executables described below. Neither is a shell command string. |
 | sample_seconds, probe_seconds | Positive integer intervals up to 60 seconds. Allow enough time for a real desktop open, edit and reopen. |
 | publication_seconds, operation_seconds | Positive integer publication and full operation deadlines. The latter must exceed publication and stay below one hour. Budget for editor and capture time as well. |
-| drain_rss_kib, growth_kib | Positive integer D001 post-drain ceiling and allowed increase over the first daily drain, both in KiB. |
+| idle_rss_kib, drain_rss_kib, growth_kib | Positive integers in KiB for the idle ceiling, post-drain ceiling and allowed increase over the first daily drain. Use the reviewed [host calibration](resource-pressure-qualification.md#host-calibration). |
 
 ### Site bindings
 
@@ -66,4 +66,4 @@ python3 scripts/qualification/runner.py export /private/evidence/trial01
 
 To interrupt a running trial from another terminal use `python3 scripts/qualification/runner.py stop /private/evidence/trial01`. This creates a STOP request. The observer stops the scheduler process group and records failure. It leaves the mount, cache and evidence available. Preserve the failed directory and use a new one after remediation.
 
-The observer writes UTC and elapsed time, sample counts, RSS, swap, heartbeat, slot, marker, acknowledgement and comparison hashes to private `events.jsonl`. Read the compact export before sharing it. A nonzero export means incomplete or rejected evidence. A complete export verifies schedule coverage only. Review the external reports, deadline history, account isolation, recovery, rollback and signatures separately. A rehearsal contributes zero hours to the live window.
+The scheduler checks idle RSS before each daily first edit and at final readback. A drain must report zero pending work and zero busy workers before the RSS and growth checks. The observer writes UTC and elapsed time, sample counts, RSS, swap, heartbeat, slot, marker, acknowledgement and comparison hashes to private `events.jsonl`. Read the compact export before sharing it. A nonzero export means incomplete or rejected evidence. A complete export verifies schedule coverage only. Review the external reports, deadline history, account isolation, recovery, rollback and signatures separately. A rehearsal contributes zero hours to the live window.

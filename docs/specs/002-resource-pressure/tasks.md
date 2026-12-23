@@ -9,13 +9,13 @@ last_reviewed: 2026-12-23
 
 # Tasks
 
-Read [requirements](requirements.md) and [design](design.md) together. T001–T004 have [local evidence](verification.md). T005.1, T005.6 and T005.7 cover the protocol, runner and offline rehearsal. T005.2–T005.5, T005.8 and T006 are open. Use the dependency graph below to identify work that can proceed in parallel. No live window has started.
+Read [requirements](requirements.md) and [design](design.md) together. T001–T004 have [local evidence](verification.md). T005.1, T005.2, T005.6 and T005.7 cover the protocol, isolated calibration, runner and offline rehearsal. T005.3–T005.5, T005.8–T005.10 and T006 are open. Use the dependency graph below to identify work that can proceed in parallel. No live window has started.
 
-Host profiling can proceed while [Spec 003](../003-release-readiness/tasks.md) is open. T005.3 requires reviewed R004 findings and the verified scope of Specs 000 and 001.
+The isolated host profile passed. T005.9 measures the candidate locally before the D001 approval decision in T005.10. That work can proceed while [Spec 003](../003-release-readiness/tasks.md) is open. T005.3 requires reviewed R004 findings and the verified scope of Specs 000 and 001.
 
 ## Task Dependency Graph
 
-T001 → T002 → T003 → T004 → T005.1 → T005.2 → T005.3 → T005.8 → T005.4 → T005.5 → T006
+T001 → T002 → T003 → T004 → T005.1 → T005.2 → T005.9 → T005.10 → T005.3 → T005.8 → T005.4 → T005.5 → T006
 
 T005.1 → T005.6 → T005.7 → T005.3. Spec 003 T008 also gates T005.3. The earlier authorization for two synthetic files does not cover live qualification.
 
@@ -69,13 +69,29 @@ Freeze the resource budget and workload before measuring. Constrain the test con
   - Acceptance: Define account isolation, fault scenarios, independent readback, stop rules, resource sampling and rollback.
   - Evidence: [Qualification protocol](../../4-testing/resource-pressure-qualification.md) inspected. The procedure is documented. Execution remains open.
 
-- [ ] T005.2 Agree host limits and sampling for D001
+- [x] T005.2 Profile the isolated desktop with and without swap
   - Depends on: T005.1
   - Requirement: Requirement 5, AC1
   - Property: CP-005
-  - Files: `docs/4-testing/resource-pressure-qualification.md`
+  - Files: `internal/fs/pressure_host_test.go`, `internal/fs/qualification_test.go`, `scripts/profile-qualification-host.sh`, `scripts/timeout-test-wrapper.sh`, `docker/compose/docker-compose.pressure.yml`, `scripts/qualification/runner.py`, `scripts/qualification/test_runner.py`, `docs/4-testing/resource-pressure-qualification.md`
   - Acceptance: Profile representative editing, directory details, transfer saturation and drain cycles with swap enabled and disabled in isolated workloads.
-  - Evidence: Pending. Record agreed idle and post-drain RSS ranges, swap ceiling, sampling interval and host class.
+  - Evidence: ./scripts/profile-qualification-host.sh passed four isolated mounted editor profiles and twelve transfer drains. A separate XLSX repeat passed. See [measurements](../../updates/2026-12-23-host-calibration.md).
+
+- [ ] T005.9 Measure the proposed candidate CLI locally
+  - Depends on: T005.2
+  - Requirement: Requirement 5, AC1
+  - Property: CP-005
+  - Files: `docs/4-testing/resource-pressure-qualification.md`, `docs/specs/002-resource-pressure/design.md`, `docs/specs/002-resource-pressure/verification.md`
+  - Acceptance: Repeat the isolated workload with the proposed CLI and a representative synthetic cache under both swap settings. Compare idle and post-drain RSS, growth, swap use and latency with the baseline.
+  - Evidence: Pending. Record the binary digest, host class, cache configuration, sample series and comparison.
+
+- [ ] T005.10 Approve host limits and sampling for D001
+  - Depends on: T005.9
+  - Requirement: Requirement 5, AC1
+  - Property: CP-005
+  - Files: `docs/4-testing/resource-pressure-qualification.md`, `docs/specs/002-resource-pressure/design.md`, `docs/specs/002-resource-pressure/verification.md`
+  - Acceptance: Review candidate measurements and record explicit approval of the host class, idle and post-drain RSS limits, growth allowance, swap ceilings and sampling interval before freeze.
+  - Evidence: Pending. Link the reviewed candidate results and record the approver, decision and limits in the design.
 
 - [x] T005.6 Build a persistent qualification runner and independent observer
   - Depends on: T005.1
@@ -94,7 +110,7 @@ Freeze the resource budget and workload before measuring. Constrain the test con
   - Evidence: TestIT_FS_QualificationLanes passed 112 mounted synthetic saves with a separate fault daemon restart and a real unmount rejection. Docker unittest discovery passed 11 checks including stale bytes on both paths, skipped work, scheduler exit and missed heartbeat. See [case ledger](../../updates/2026-12-23-qualification-rehearsal.md#verification).
 
 - [ ] T005.3 Authorize fixtures and freeze the candidate
-  - Depends on: T005.2, T005.7
+  - Depends on: T005.10, T005.7
   - Requirement: Requirement 5, AC1
   - Property: CP-005
   - Files: `docs/4-testing/resource-pressure-qualification.md`

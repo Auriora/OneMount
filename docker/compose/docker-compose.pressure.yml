@@ -2,7 +2,7 @@
 services:
   test-runner:
     network_mode: none
-    mem_limit: 768m
+    mem_limit: ${ONEMOUNT_TEST_MEMORY:-768m}
     memswap_limit: ${ONEMOUNT_TEST_MEMORY_SWAP:-768m}
     tmpfs:
       - /pressure:rw,nosuid,nodev,size=16m,mode=1777

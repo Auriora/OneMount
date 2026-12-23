@@ -192,12 +192,17 @@ class Attached:
               and re.fullmatch("[0-9a-f]{64}", result.get("evidence", "")), "fault-unverified")
         return result["evidence"]
 
+    def idle(self):
+        rss = self.sample()["rss_kib"]
+        check(0 < rss <= self.c["idle_rss_kib"], "idle-rss-limit")
+        return rss
+
     def drain(self):
         metrics = json.loads(self.call("drain"))
         check(metrics.get("pending") == 0 and metrics.get("workers_busy") == 0,
               "queue-not-drained")
         rss = self.sample()["rss_kib"]
-        check(rss <= self.c["drain_rss_kib"], "rss-limit")
+        check(0 < rss <= self.c["drain_rss_kib"], "rss-limit")
         if self.baseline is None:
             self.baseline = rss
         check(rss <= self.baseline + self.c["growth_kib"], "rss-growth")
@@ -218,7 +223,12 @@ def work(conn, adapter, cfg, start):
                 time.sleep(min(cfg["beat"] / 2, max(0, due - elapsed_clock())))
             check(cfg["scale"] == 0 or elapsed_clock()-due < 3600, "missed-slot")
             check(observer.is_alive(), "observer-exit")
-            conn.send(("begin", index))
+            # Measure before the first daily edit and after the last idle
+            # period. Fault activity must never restart the continuity mount.
+            idle_rss = None
+            if cfg["mode"] in ("window", "smoke") and slot == 0 and case == "docx":
+                idle_rss = adapter.idle()
+            conn.send(("begin", index, idle_rss))
             marker = ""
             fingerprint = ""
             drain_rss = None
@@ -328,7 +338,7 @@ def observe(adapter, cfg, ledger, worker=work):
                 check(not active, "duplicate")
                 active = True
                 deadline = elapsed_clock()+cfg["operation_seconds"]
-                ledger.emit(event, **info)
+                ledger.emit(event, **info, idle_rss_kib=msg[2])
             elif event == "ack":
                 check(active and kind == "save" and ack is None, "invalid-ack")
                 ack = msg[3]
@@ -382,7 +392,7 @@ def validate(cfg):
         check(re.fullmatch("[0-9a-f]{64}", cfg[name]), "invalid-digest")
     for name in ("adapter", "editor", "alert"):
         check(Path(cfg[name]).is_absolute() and os.access(cfg[name], os.X_OK), "missing-adapter")
-    for name in ("pid", "sample_seconds", "drain_rss_kib", "growth_kib", "probe_seconds",
+    for name in ("pid", "sample_seconds", "idle_rss_kib", "drain_rss_kib", "growth_kib", "probe_seconds",
                  "publication_seconds", "operation_seconds"):
         check(type(cfg[name]) is int and cfg[name] > 0, "invalid-limit")
     check(cfg["probe_seconds"] <= 60 and cfg["sample_seconds"] <= 60

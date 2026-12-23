@@ -17,6 +17,23 @@ ONEMOUNT_PRESSURE_CASE=daemon-swap ./scripts/timeout-test-wrapper.sh "^TestIT_FS
 
 Check the case names, exit status, cgroup events, actual swap use and child exit signals. The writer is a synthetic FUSE client. A deliberate SIGKILL tests recovery. Attribute a kernel kill only with independent process evidence. If actual pageout is unavailable, record missing coverage. Preserve failed observations. A rerun cannot erase a failed gate.
 
+## Host calibration
+
+Run `./scripts/profile-qualification-host.sh` from the private [editor checkout](qualification-runner.md#offline-rehearsal) with the warmed normal build, `GOFLAGS=-tags=webkit41`, cgroup v2, FUSE, network isolation and fixture-only Docker configuration. This invokes the 60-second wrapper separately for each format and swap setting. A missing editor, skipped check, absent swap coverage or incomplete drain series invalidates the profile. Retain private logs under test-artifacts. The original eight offline profiles retain their 768 MiB ceiling.
+
+**Spec 002 D001 proposal for the calibrated desktop class.** The [measurements](../updates/2026-12-23-host-calibration.md) cover Linux Mint 22.3 x86-64 on this host. Use a 1536 MiB desktop test cgroup with either zero swap or a 256 MiB swap ceiling. Docker's combined limits are 1536 and 1792 MiB respectively. Keep the 64 MiB per-mount and 128 MiB per-process transfer budgets. The ceilings below apply to one candidate process. Do not compare the whole desktop cgroup to a daemon RSS limit.
+
+| Observation | Qualification limit | Manifest setting |
+|---|---|---|
+| Before the first daily edit and final readback | Above zero and at most 80 MiB RSS | idle_rss_kib = 81920 |
+| After a verified daily drain | Above zero and at most 96 MiB RSS | drain_rss_kib = 98304 |
+| Increase over the first daily drain | At most 16 MiB, also subject to the 96 MiB ceiling | growth_kib = 16384 |
+| Process sampling including idle periods | Every second, with a separate minute heartbeat | sample_seconds = 1 |
+
+The measured idle maximum was 51.6 MiB and the post-drain maximum including the repeat was 54.1 MiB rounded upward. An 80 MiB idle ceiling leaves roughly 50% headroom. The drain ceiling allows an additional 16 MiB, while the independent growth check stops accumulating drift from a lower starting point. These engineering margins need confirmation on the candidate. During calibration use 100 ms samples for short bursts. During the week use one-second samples plus event timing and cgroup counters. Review swap usage alongside RSS because eviction can lower RSS while delaying saves.
+
+Keep the measurements provisional until candidate testing. Before T005.3 freeze, repeat the workload locally with the proposed candidate CLI and a representative synthetic cache. Record the binary digest, idle and post-drain series, swap usage and latency. Obtain approval for D001 against that evidence. Record the exact host and limits in the candidate manifest. Recheck them against the frozen CLI, actual cache and approved service setup before starting the week. A breach blocks qualification. Investigate it and review new evidence before changing any ceiling. Recalibrate other host classes separately.
+
 ## What is ready
 
 The [runner and operating procedures](qualification-runner.md) passed [offline rehearsal](../updates/2026-12-23-qualification-rehearsal.md). A live trial still requires reviewed site bindings, approved fixtures, host limits and a supervised smoke test. Repeating the following standalone checks would reset the state we need to observe.
@@ -42,7 +59,8 @@ The following cadence is a proposal to validate during rehearsal and freeze in t
 ## Prove the runner before starting
 
 - **T005.6 and T005.7** passed offline. Repeat the rehearsal after runner changes. Compress a full schedule into a short rehearsal. Deliberately submit stale bytes, drop a heartbeat, unmount the test filesystem, interrupt the scheduler and simulate a skipped probe. Each must block a pass and preserve evidence. Verify isolation between the test lanes. Rehearsal time earns no live credit.
-- **T005.2 and T005.3** agree host limits, obtain Spec 003 T008 clearance and freeze the candidate and authorization below. Provision and review all [site bindings](qualification-runner.md#site-bindings). Define numeric publication, queue-drain, recovery and hang deadlines, RSS range, growth tolerance, sample interval, expected active and idle periods, alert recipient and coverage counts before the run. Unset limits block entry.
+- **T005.2** established the isolated baseline. **T005.9** repeats it on the proposed CLI. **T005.10** requires explicit approval of the measured limits.
+- **T005.3** requires Spec 003 T008 clearance and approved limits before freezing the candidate and authorization below. Provision and review all [site bindings](qualification-runner.md#site-bindings). Define numeric publication, queue-drain, recovery and hang deadlines, RSS range, growth tolerance, sample interval, expected active and idle periods, alert recipient and coverage counts before the run. Unset limits block entry.
 - **T005.8** run a supervised live smoke test for every approved class. Perform one DOCX and one XLSX edit, reopen, copy, download independently and compare. Verify delayed publication and drain after reconnect on the fault fixture. Confirm alert delivery and review the evidence before starting the clock. This smoke test needs its own authorized scope. Do not count it toward the week.
 
 ## Before the live run

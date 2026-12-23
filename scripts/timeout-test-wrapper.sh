@@ -52,7 +52,16 @@ if [[ $package == ./tests/system && ( ${ONEMOUNT_INTERACTIVE_AUTH:-} == 1 || ${O
 fi
 remove=(--rm)
 if [[ -n ${ONEMOUNT_PRESSURE_CASE:-} ]]; then
+    export ONEMOUNT_TEST_MEMORY=768m
     case "$ONEMOUNT_PRESSURE_CASE" in
+        host-swap|host-noswap)
+            # Includes the private desktop and editor processes.
+            export ONEMOUNT_TEST_MEMORY=1536m
+            export ONEMOUNT_TEST_MEMORY_SWAP=1536m
+            if [[ $ONEMOUNT_PRESSURE_CASE == host-swap ]]; then
+                export ONEMOUNT_TEST_MEMORY_SWAP=1792m
+            fi
+            ;;
         editor-swap|daemon-swap) export ONEMOUNT_TEST_MEMORY_SWAP=1g ;;
         control|editor-noswap|daemon-noswap|disk|workers|mixed) export ONEMOUNT_TEST_MEMORY_SWAP=768m ;;
         *) echo "Unsupported pressure case" >&2; exit 2 ;;

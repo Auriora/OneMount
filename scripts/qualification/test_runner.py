@@ -23,18 +23,18 @@ def skipped(conn, adapter, cfg, start):
 
 def blocked(conn, adapter, cfg, start):
     os.setsid()
-    conn.send(("begin", 0))
+    conn.send(("begin", 0, None))
     time.sleep(10)
 
 
 def no_ack(conn, adapter, cfg, start):
-    conn.send(("begin", 0))
+    conn.send(("begin", 0, None))
     conn.send(("verified", 0, ""))
 
 
 def lost_heartbeat(conn, adapter, cfg, start):
     os.setsid()
-    conn.send(("begin", 0))
+    conn.send(("begin", 0, None))
     time.sleep(0.35)
     conn.send(("end",))
 
@@ -108,6 +108,45 @@ class TestObserver(unittest.TestCase):
         with mock.patch.object(runner, "mount_id", return_value="1"):
             with self.assertRaisesRegex(runner.Rejected, "wrong-account"):
                 attached.guard()
+
+    def test_host_rss_boundaries(self):
+        attached = runner.Attached.__new__(runner.Attached)
+        attached.c = dict(idle_rss_kib=80, drain_rss_kib=96, growth_kib=16)
+        attached.baseline = None
+        attached.call = lambda operation: b'{"pending":0,"workers_busy":0}'
+        attached.sample = lambda: {"rss_kib": rss}
+        rss = 80
+        self.assertEqual(attached.idle(), rss)
+        self.assertEqual(attached.drain(), rss)
+        rss = 96
+        with self.assertRaisesRegex(runner.Rejected, "idle-rss-limit"):
+            attached.idle()
+        self.assertEqual(attached.drain(), rss)
+        rss = 97
+        with self.assertRaisesRegex(runner.Rejected, "rss-limit"):
+            attached.drain()
+        attached.baseline = 50
+        rss = 67
+        with self.assertRaisesRegex(runner.Rejected, "rss-growth"):
+            attached.drain()
+        rss = 0
+        with self.assertRaisesRegex(runner.Rejected, "rss-limit"):
+            attached.drain()
+
+    def test_idle_sampling_follows_the_daily_schedule(self):
+        class ProfileFixture(Fixture):
+            def idle(self):
+                return 51200
+
+        # Exercise the window branch with a compressed test clock. The CLI
+        # never lets an attached run override its elapsed-time requirement.
+        self.cfg["mode"] = "window"
+        self.assertEqual(runner.run(self.cfg, self.run_dir, ProfileFixture), 0)
+        events = (self.run_dir/"events.jsonl").read_text().splitlines()
+        readings = [json.loads(line) for line in events if '"idle_rss_kib":51200' in line]
+        self.assertEqual([x["day"] for x in readings], list(range(1, 9)))
+        self.assertEqual(readings[-1]["kind"], "final")
+        self.assertFalse(runner.export_summary(self.run_dir)["finished"])
 
     def test_operator_stop(self):
         def stop(conn, adapter, cfg, start):
