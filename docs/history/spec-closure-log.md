@@ -7,7 +7,7 @@
 - **Spec:** `docs/specs/001-recovery-and-status/`
 - **Title:** Recovery and user-visible status requirements
 - **Final spec commit:** `953a9d4a0f3a579386460f8fa9484e01cc5b70e8`
-- **Closure cleanup commit:** `pending-cleanup-commit`
+- **Closure cleanup commit:** `0e0f1ac5c578`
 - **Closure action:** removed
 - **Durable docs updated:**
   - `docs/1-requirements/srs/3-specific-requirements.md`
