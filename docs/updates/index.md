@@ -2,6 +2,7 @@
 
 Newest entries first.
 
+- **2026-12-23** – [Branch consolidation and account safeguards](./2026-12-23-branch-consolidation.md)
 - **2026-12-23** – [Documentation reconciliation and branch review](./2026-12-23-documentation-reconciliation.md)
 
 - **2026-12-23** – [Legacy documentation and Git archive review](./2026-12-23-legacy-document-review.md)

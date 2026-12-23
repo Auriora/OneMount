@@ -80,6 +80,6 @@ Use the upload, conflict, offline, download and cache packages as baselines for 
 
 The [reconciliation](../updates/2026-12-23-documentation-reconciliation.md) advances B035. Keep the following checks open under R004.
 
-- B018 — Exercise migration with an old fallback file, an invalid replacement and two different accounts. Check that cleanup preserves usable credentials until the replacement and account identity are verified. Test authentication-only mode when sign-in fails after removing legacy credentials.
-- B023 — Verify that [test account discovery](../../scripts/setup-auth-reference.sh) handles nested account paths and refuses ambiguous selection. Confirm the disposable account before any live test.
+- B018 — [Local migration fixtures](../updates/2026-12-23-branch-consolidation.md) cover old fallbacks, invalid replacements and different account identities. Verify live refresh and launcher discovery. Test authentication-only mode when sign-in fails after removing legacy credentials.
+- B023 — [Test account discovery](../../scripts/setup-auth-reference.sh) now covers nested paths and rejects ambiguous selection in synthetic tests. Confirm the disposable account before any live test and verify token renewal with the file bind mount.
 - B024 — Distinguish permissions on token JSON from encryption at rest when reviewing token protection.
