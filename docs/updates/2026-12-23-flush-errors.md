@@ -6,7 +6,7 @@
 
 The [consolidation](2026-12-23-branch-consolidation.md) advanced GitHub main through af8057d to 3255b43. The integrated branches were removed after checking the published revisions. The GTK/WebKit 4.1 builds of both revisions and the configuration tests on consolidated main passed in Docker.
 
-Started [T001](../specs/000-save-integrity/tasks.md#implementation-and-verification) on fix/save-integrity. [Flush](../../internal/fs/file_operations.go) now returns the first sync or close error and still attempts cleanup. [Status publication](../../internal/fs/file_status.go) computes status before taking the inode write lock and hashes through its own descriptor. Looking up the path while logging a close error also happens outside the write lock.
+Started [T001](../history/spec-closure-log.md) on fix/save-integrity. [Flush](../../internal/fs/file_operations.go) now returns the first sync or close error and still attempts cleanup. [Status publication](../../internal/fs/file_status.go) computes status before taking the inode write lock and hashes through its own descriptor. Looking up the path while logging a close error also happens outside the write lock.
 
 ## Verification
 

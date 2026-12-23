@@ -4,7 +4,7 @@
 
 ## Summary
 
-[Spec 000 T006](../specs/000-save-integrity/tasks.md) uses real OnlyOffice Desktop Editors 10.0.0 on Linux. An isolated Docker service ran the installed Flatpak application files on Xvfb with no external network. The input files were the editor's blank English DOCX and XLSX templates. No personal documents were used.
+[Spec 000 T006](../history/spec-closure-log.md) uses real OnlyOffice Desktop Editors 10.0.0 on Linux. An isolated Docker service ran the installed Flatpak application files on Xvfb with no external network. The input files were the editor's blank English DOCX and XLSX templates. No personal documents were used.
 
 ## Verification
 

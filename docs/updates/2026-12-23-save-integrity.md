@@ -4,7 +4,7 @@
 
 ## Summary
 
-Completed [T001–T005](../specs/000-save-integrity/tasks.md) on `fix/save-integrity` against base `daa51c7`. A successful dirty flush or fsync now commits a local snapshot and replay intent. Cloud confirmation remains separate. The [design](../specs/000-save-integrity/design.md#journal-and-replay) describes the journal, replacement and conflict rules.
+Completed [T001–T005](../history/spec-closure-log.md) on `fix/save-integrity` against base `daa51c7`. A successful dirty flush or fsync now commits a local snapshot and replay intent. Cloud confirmation remains separate. The [design](../2-architecture/software-design-specification.md#document-save-journal) describes the journal, replacement and conflict rules.
 
 ## Verification
 
