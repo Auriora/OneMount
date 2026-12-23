@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // TestHashAccount tests the account email hashing function
@@ -563,5 +564,54 @@ func TestAuthenticateWithAccountStorage_Migration(t *testing.T) {
 		if migratedAuth.AccessToken != mockAuth.AccessToken {
 			t.Errorf("Migrated access token = %q, expected %q", migratedAuth.AccessToken, mockAuth.AccessToken)
 		}
+	}
+}
+
+func TestUT_AuthCleanupPreservesFallback(t *testing.T) {
+	const account = "test@example.com"
+	for _, reason := range []string{"new migration", "malformed", "expired", "missing refresh", "wrong replacement", "wrong source", "changed source", "unknown source"} {
+		t.Run(reason, func(t *testing.T) {
+			cache := t.TempDir()
+			path := GetAuthTokensPathByAccount(cache, account)
+			old := GetAuthTokensPathFromCacheDir(cache)
+			source := Auth{Account: account, AccessToken: "fallback"}
+			auth := Auth{Account: account, AccessToken: "new", RefreshToken: "refresh", ExpiresAt: time.Now().Add(time.Hour).Unix()}
+			switch reason {
+			case "expired":
+				auth.ExpiresAt = 1
+			case "missing refresh":
+				auth.RefreshToken = ""
+			case "wrong replacement":
+				auth.Account = "other@example.com"
+			case "wrong source":
+				source.Account = "other@example.com"
+			case "unknown source":
+				source.Account = ""
+			}
+			check := func(err error) {
+				t.Helper()
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			check(source.ToFile(old))
+			check(auth.ToFile(path))
+			if reason == "malformed" {
+				check(os.WriteFile(path, []byte("{"), 0600))
+			}
+			past := time.Now().Add(-DeprecationGracePeriod - 24*time.Hour)
+			if reason != "changed source" {
+				check(os.Chtimes(old, past, past))
+			}
+			if reason != "new migration" {
+				check(os.WriteFile(path+".verified", nil, 0600))
+				check(os.Chtimes(path+".verified", past, past))
+			}
+			removed, err := CleanupOldTokens(cache, "", account)
+			check(err)
+			if len(removed) != 0 || !fileExists(old) {
+				t.Fatal("fallback lost")
+			}
+		})
 	}
 }

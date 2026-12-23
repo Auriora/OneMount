@@ -259,6 +259,11 @@ func migrateTokens(oldPath, newPath string) error {
 		return fmt.Errorf("failed to read tokens from old location: %w", err)
 	}
 
+	// A replacement must earn a new grace period, even after re-migration.
+	if err := os.Remove(newPath + ".verified"); err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("reset migration grace period: %w", err)
+	}
+
 	// Write tokens to new location with secure permissions
 	if err := os.WriteFile(newPath, data, 0600); err != nil {
 		return fmt.Errorf("failed to write tokens to new location: %w", err)
@@ -284,89 +289,79 @@ func migrateTokens(oldPath, newPath string) error {
 	return nil
 }
 
-// CleanupOldTokens removes old token files that have been successfully migrated
-// to account-based storage and are past the deprecation grace period.
-//
-// A file is eligible for cleanup when:
-//  1. The corresponding account-based token file exists and is valid
-//  2. The old file has not been modified since migration (mtime older than grace period)
-//
-// Parameters:
-//   - cacheDir: XDG cache directory
-//   - instance: Mount point instance name
-//   - accountEmail: Account email address
-//
-// Returns:
-//   - removed: list of paths that were cleaned up
-//   - error: any error encountered (non-fatal; partial cleanup may have occurred)
+// CleanupOldTokens retains matching fallbacks for at least 90 days after
+// first verifying the replacement. Refreshes rewrite the account file, so
+// keep the verification date separately. Unknown identities are never removed.
 func CleanupOldTokens(cacheDir, instance, accountEmail string) ([]string, error) {
+	accountEmail = strings.TrimSpace(accountEmail)
 	if accountEmail == "" {
 		return nil, nil
 	}
-
 	accountPath := GetAuthTokensPathByAccount(cacheDir, accountEmail)
-	if accountPath == "" {
+	replacement, ok := matchingToken(accountPath, accountEmail)
+	if !ok || strings.TrimSpace(replacement.RefreshToken) == "" || replacement.ExpiresAt <= time.Now().Unix() {
 		return nil, nil
 	}
 
-	// Account-based file must exist and be valid before we remove anything
-	if !fileExists(accountPath) {
-		return nil, nil
-	}
-
-	var removed []string
-	cutoff := time.Now().Add(-DeprecationGracePeriod)
-
-	// Check instance-based location
+	paths := []string{GetAuthTokensPathFromCacheDir(cacheDir)}
 	if instance != "" {
-		instancePath := GetAuthTokensPath(cacheDir, instance)
-		if r, err := cleanupIfEligible(instancePath, cutoff); err != nil {
-			logging.Warn().Err(err).Str("path", instancePath).Msg("Failed to clean up old instance-based token file")
-		} else if r {
-			removed = append(removed, instancePath)
+		paths = append(paths, GetAuthTokensPath(cacheDir, instance))
+	}
+	var removed []string
+	for _, path := range paths {
+		if filepath.Clean(path) == filepath.Clean(accountPath) {
+			continue
 		}
-	}
+		old, err := os.Lstat(path)
+		if err != nil || !old.Mode().IsRegular() {
+			continue
+		}
+		if _, ok := matchingToken(path, accountEmail); !ok {
+			continue
+		}
 
-	// Check legacy location
-	legacyPath := GetAuthTokensPathFromCacheDir(cacheDir)
-	if r, err := cleanupIfEligible(legacyPath, cutoff); err != nil {
-		logging.Warn().Err(err).Str("path", legacyPath).Msg("Failed to clean up old legacy token file")
-	} else if r {
-		removed = append(removed, legacyPath)
-	}
+		marker := accountPath + ".verified"
+		file, err := os.OpenFile(marker, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+		if err == nil {
+			return removed, file.Close()
+		}
+		if !os.IsExist(err) {
+			return removed, err
+		}
+		verified, err := os.Lstat(marker)
+		if err != nil {
+			return removed, err
+		}
+		if !verified.Mode().IsRegular() || time.Since(verified.ModTime()) < DeprecationGracePeriod {
+			return removed, nil
+		}
+		if old.ModTime().After(verified.ModTime()) {
+			continue
+		}
 
-	if len(removed) > 0 {
-		logging.Info().
-			Strs("removed", removed).
-			Msg("Cleaned up deprecated token files")
+		// Avoid deleting a fallback that was replaced while being checked.
+		current, err := os.Lstat(path)
+		if err != nil || !os.SameFile(old, current) || !current.ModTime().Equal(old.ModTime()) {
+			continue
+		}
+		if err := os.Remove(path); err != nil {
+			return removed, fmt.Errorf("remove deprecated token file %q: %w", path, err)
+		}
+		removed = append(removed, path)
 	}
-
 	return removed, nil
 }
 
-// cleanupIfEligible removes a file if it exists and its modification time is before the cutoff.
-// Returns true if the file was removed, false otherwise.
-func cleanupIfEligible(path string, cutoff time.Time) (bool, error) {
-	info, err := os.Stat(path)
-	if err != nil {
-		return false, nil // file doesn't exist, nothing to do
+func matchingToken(path, account string) (*Auth, bool) {
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		return nil, false
 	}
-	if info.IsDir() {
-		return false, nil
+	auth, err := LoadAuthTokens(path)
+	if err != nil || !strings.EqualFold(strings.TrimSpace(auth.Account), account) || strings.TrimSpace(auth.AccessToken) == "" {
+		return nil, false
 	}
-	if info.ModTime().After(cutoff) {
-		logging.Debug().
-			Str("path", path).
-			Time("modTime", info.ModTime()).
-			Time("cutoff", cutoff).
-			Msg("Old token file not yet eligible for cleanup (within grace period)")
-		return false, nil
-	}
-
-	if err := os.Remove(path); err != nil {
-		return false, fmt.Errorf("failed to remove deprecated token file %q: %w", path, err)
-	}
-	return true, nil
+	return auth, true
 }
 
 // fileExists checks if a file exists and is not a directory.

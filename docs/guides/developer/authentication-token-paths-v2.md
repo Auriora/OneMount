@@ -1,6 +1,6 @@
 # Account storage and migration
 
-This guide describes the authentication flow at `5d5756c`. When backporting to another revision, check its lookup and cleanup code first.
+This guide describes account lookup, migration and the verification grace period.
 
 ## Token storage architecture
 
@@ -19,7 +19,7 @@ Use [GetAuthTokensPathByAccount](../../../internal/graph/oauth2_account_storage.
 1. [AuthenticateWithAccountStorage](../../../internal/graph/oauth2.go#L589) resolves the account from the mount registry when possible.
 2. [FindAuthTokens](../../../internal/graph/oauth2_account_storage.go#L112) checks the paths above. With a known identity it tries to migrate an older file. A failed migration can leave the old path in use.
 3. When identity becomes available only after loading a token, the caller can retry migration. A fresh login starts with a temporary path and attempts account storage once the account is known.
-4. After loading credentials the caller can invoke [CleanupOldTokens](../../../internal/graph/oauth2_account_storage.go#L302). Cleanup checks for the account file and uses the old file's modification time with a 90-day cutoff. Do not rely on a 90-day window starting at migration or use this mechanism to verify account identity.
+4. [CleanupOldTokens](../../../internal/graph/oauth2_account_storage.go) requires matching account identities, an unexpired replacement access token and a refresh token. The first successful local check with a matching fallback creates `auth_tokens.json.verified` in the account directory. Cleanup waits at least 90 days from that marker and retains fallbacks modified afterwards. Refreshes do not reset the clock. A new migration resets it. Local checks cannot establish whether Microsoft has revoked a token.
 
 ## Troubleshooting
 
@@ -27,7 +27,7 @@ Check the effective cache root, expected account and mount registration before r
 
 ## Docker test environment
 
-Use [test setup](../../4-testing/TEST_SETUP.md) with a dedicated test account. The generated Compose override mounts a directory read-only and sets `ONEMOUNT_AUTH_PATH` inside the container. [The setup script](../../../scripts/setup-auth-reference.sh) searches older locations by modification time and size. Its single-directory glob misses the nested account layout. Check that the selected source belongs to the intended test account before using it. Never assume that the newest file is the correct account.
+Use [test setup](../../4-testing/TEST_SETUP.md) with a dedicated test account. The [helper](../../../scripts/setup-auth-reference.sh) checks account-based and legacy locations against `ONEMOUNT_TEST_ACCOUNT`. Supply a file path when multiple files match. The generated Compose override binds only that file read-only.
 
 ## References
 

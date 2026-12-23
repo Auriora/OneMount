@@ -300,21 +300,21 @@ func TestIT_AUTH_09_05_CleanupOldTokens_AfterGracePeriod_RemovesDeprecated(t *te
 	accountPath := GetAuthTokensPathByAccount(cacheDir, accountEmail)
 	err := os.MkdirAll(filepath.Dir(accountPath), 0700)
 	assert.NoError(err, "Should create account directory")
-	err = os.WriteFile(accountPath, []byte(`{"account":"cleanup-test@example.com","access_token":"new"}`), 0600)
+	err = SaveAuthTokens(&Auth{Account: accountEmail, AccessToken: "new", RefreshToken: "refresh", ExpiresAt: time.Now().Add(time.Hour).Unix()}, accountPath)
 	assert.NoError(err, "Should write account-based tokens")
 
 	// Step 2: Create old tokens with recent mtime
 	instancePath := GetAuthTokensPath(cacheDir, instance)
 	err = os.MkdirAll(filepath.Dir(instancePath), 0700)
 	assert.NoError(err, "Should create instance directory")
-	err = os.WriteFile(instancePath, []byte(`{"access_token":"old-instance"}`), 0600)
+	err = os.WriteFile(instancePath, []byte(`{"account":"cleanup-test@example.com","access_token":"old-instance"}`), 0600)
 	assert.NoError(err, "Should write instance-based tokens")
 
 	legacyPath := GetAuthTokensPathFromCacheDir(cacheDir)
 	// legacyPath dir should already exist from account path creation, but ensure it
 	err = os.MkdirAll(filepath.Dir(legacyPath), 0700)
 	assert.NoError(err, "Should create legacy directory")
-	err = os.WriteFile(legacyPath, []byte(`{"access_token":"old-legacy"}`), 0600)
+	err = os.WriteFile(legacyPath, []byte(`{"account":"cleanup-test@example.com","access_token":"old-legacy"}`), 0600)
 	assert.NoError(err, "Should write legacy tokens")
 
 	// Step 3: Call CleanupOldTokens — files are recent, should NOT remove
@@ -328,12 +328,20 @@ func TestIT_AUTH_09_05_CleanupOldTokens_AfterGracePeriod_RemovesDeprecated(t *te
 	_, err = os.Stat(legacyPath)
 	assert.NoError(err, "Legacy file should still exist")
 
-	// Step 4: Backdate old token files past grace period
+	// Step 4: Backdate the fallbacks and simulate the verification grace period
 	oldTime := time.Now().Add(-(DeprecationGracePeriod + 24*time.Hour))
 	err = os.Chtimes(instancePath, oldTime, oldTime)
 	assert.NoError(err, "Should backdate instance-based file")
 	err = os.Chtimes(legacyPath, oldTime, oldTime)
 	assert.NoError(err, "Should backdate legacy file")
+
+	removed, err = CleanupOldTokens(cacheDir, instance, accountEmail)
+	assert.NoError(err, "CleanupOldTokens should not error")
+	assert.Equal(0, len(removed), "An old source must not shorten the migration grace period")
+
+	verified := oldTime.Add(time.Hour)
+	err = os.Chtimes(accountPath+".verified", verified, verified)
+	assert.NoError(err, "Should simulate a completed verification grace period")
 
 	// Step 5: Call CleanupOldTokens — should remove both
 	removed, err = CleanupOldTokens(cacheDir, instance, accountEmail)
